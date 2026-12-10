@@ -1,0 +1,1601 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>一張圖＋深度圖 → 可旋轉立體浮雕（教學樣本）</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #0b0d12; color: #dfe4ee;
+    font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", system-ui, sans-serif; font-size: 14px; }
+  body { display: grid; grid-template-columns: 1fr 340px; height: 100vh; overflow: hidden; }
+  #stage { position: relative; min-width: 0; min-height: 0; }
+  #gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+  #gl:active { cursor: grabbing; }
+  #hint { position: absolute; left: 12px; bottom: 10px; padding: 4px 10px; border-radius: 6px;
+    background: rgba(10,12,18,.65); color: #aab3c5; font-size: 12px; pointer-events: none; }
+  #panel { overflow-y: auto; padding: 14px 14px 24px; background: #141821; border-left: 1px solid #262c3a; }
+  h1 { font-size: 16px; margin: 0 0 8px; color: #fff; }
+  .explain { margin: 0 0 10px; padding: 0; list-style: none; line-height: 1.6; color: #c3cbdb; }
+  .explain li { margin-bottom: 4px; }
+  .explain .warn { color: #ffd479; }
+  h2 { font-size: 13px; margin: 14px 0 6px; color: #8fb4ff; font-weight: 600; }
+  .thumb { margin-bottom: 8px; }
+  .thumb canvas { width: 100%; height: auto; display: block; border: 1px solid #2d3445; border-radius: 4px; background: #000;
+    image-rendering: pixelated; }
+  .thumb label { display: block; font-size: 12px; color: #9aa6bd; margin-bottom: 3px; }
+  .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+  .row label { flex: 0 0 96px; color: #c3cbdb; }
+  .row input[type=range] { flex: 1; min-width: 0; }
+  .note { font-size: 12px; color: #8d98ad; line-height: 1.5; margin: 0 0 6px; }
+  .row .val { flex: 0 0 38px; text-align: right; color: #8fb4ff; font-variant-numeric: tabular-nums; }
+  select, button { background: #232a3a; color: #e6ebf5; border: 1px solid #38415a; border-radius: 6px; padding: 6px 10px; font: inherit; cursor: pointer; }
+  button:hover, select:hover { background: #2c3550; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .tools { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0; }
+  .tools label { cursor: pointer; }
+  .swatches { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 4px; }
+  .sw { width: 30px; height: 30px; padding: 0; border-radius: 6px; border: 2px solid #38415a; }
+  .sw.sel { outline: 3px solid #ffffff; outline-offset: 1px; border-color: #8fb4ff; }
+  .btns { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+  .stats { font-variant-numeric: tabular-nums; color: #9aa6bd; line-height: 1.6; }
+  #msg { margin-top: 10px; padding: 8px 10px; border-radius: 6px; background: #1d2332; color: #c3cbdb; white-space: pre-wrap; word-break: break-word; display: none; font-size: 12px; }
+  #msg.err { background: #3a1d22; color: #ffb4b4; }
+  body.dragging #stage::after { content: "把圖片放開，即可載入"; position: absolute; inset: 10px; border: 3px dashed #8fb4ff;
+    border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 22px; color: #8fb4ff; background: rgba(11,13,18,.6); pointer-events: none; }
+  @media (max-width: 760px) {
+    body { grid-template-columns: 1fr; grid-template-rows: 1fr 46vh; }
+    #panel { border-left: none; border-top: 1px solid #262c3a; }
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="gl"></canvas>
+  <div id="hint">拖曳旋轉　滾輪縮放　點一下丟東西（1～4 切換）　R 重設鏡頭　C 清除全部</div>
+</div>
+<div id="panel">
+  <h1>一張圖＋深度圖 → 立體浮雕</h1>
+  <ul class="explain">
+    <li>這個場景只用下面兩張圖做出來：每個像素依深度往後推，再連成一張網格。</li>
+    <li class="warn">這不是世界模型，只是把像素往後推。轉到側面會看到破洞（要先取消勾選「限制旋轉角度」才能轉到完全側面），因為原圖沒拍到那裡，這是預期中的現象。</li>
+    <li>想看橡皮膜：把「邊緣切割」拉大。想看新光照：把「重新打光強度」往右拉。</li>
+    <li>潑水的痕跡是畫在原圖的像素上，所以轉到別的角度它還留在同一個表面；但原圖沒拍到的地方（破洞、物體背面）潑不到。</li>
+    <li>球會互撞，滾過水痕會沾色並拖出痕跡；史萊姆會黏住往下滑；雪球撞到會碎開。場景裡的物體本身推不動，因為它們只是這張曲面的一部分。</li>
+  </ul>
+
+  <h2>輸入</h2>
+  <div class="thumb"><label>輸入一：彩色圖</label><canvas id="thumbColor" width="320" height="180"></canvas></div>
+  <div class="thumb"><label>輸入二：深度圖（近亮遠暗）</label><canvas id="thumbDepth" width="320" height="180"></canvas></div>
+  <div class="stats" id="srcInfo" style="white-space:pre-line"></div>
+
+  <h2>點一下畫面時（鍵盤 1～4 切換）</h2>
+  <div class="tools">
+    <label><input type="radio" name="tool" value="ball" checked> 1 丟球</label>
+    <label><input type="radio" name="tool" value="water"> 2 潑水</label>
+    <label><input type="radio" name="tool" value="slime"> 3 史萊姆</label>
+    <label><input type="radio" name="tool" value="snow"> 4 雪球</label>
+  </div>
+  <h2>水與史萊姆的顏色</h2>
+  <div class="swatches" id="swatches"></div>
+  <div class="stats" id="waterName"></div>
+
+  <h2>顯示與參數</h2>
+  <div class="row"><label for="mode">顯示模式</label>
+    <select id="mode">
+      <option value="relight">重新打光</option>
+      <option value="color">只看原圖顏色</option>
+      <option value="depth">看深度</option>
+      <option value="normal">看法線</option>
+      <option value="wire">線框（看出網格）</option>
+    </select></div>
+  <div class="row"><label for="edgeCut">邊緣切割</label><input id="edgeCut" type="range" min="0.02" max="0.6" step="0.01" value="0.12"><span class="val" id="edgeCutV"></span></div>
+  <div class="note">照片或 AI 估的深度邊緣比較糊，載入時會自動設成 0.04；內建範例是 0.12。物體和背景還黏在一起就再調小，破洞太多就調大。</div>
+  <div class="row"><label for="far">最遠距離（公尺）</label><input id="far" type="range" min="2.5" max="40" step="0.5" value="8"><span class="val" id="farV"></span></div>
+  <div class="note" id="farNote"></div>
+  <div class="row"><label style="flex:1 1 auto"><input id="orbitLimit" type="checkbox" checked> 限制旋轉角度（左右 ±30 度、上下 ±20 度）</label></div>
+  <div class="note">這種做法只有正面那一層表面，轉太多只會看到它的側剖面。想看破洞長什麼樣子，可以取消勾選。</div>
+  <div class="row"><label for="relight">重新打光強度</label><input id="relight" type="range" min="0" max="1" step="0.01" value="0"><span class="val" id="relightV"></span></div>
+  <div class="row"><label for="lightX">光源左右</label><input id="lightX" type="range" min="-3" max="3" step="0.05" value="0"><span class="val" id="lightXV"></span></div>
+  <div class="row"><label for="lightZ">光源遠近</label><input id="lightZ" type="range" min="1" max="22" step="0.1" value="6"><span class="val" id="lightZV"></span></div>
+
+  <div class="btns">
+    <button id="btnReset">重設鏡頭 (R)</button>
+    <button id="btnClear">清除全部 (C)</button>
+    <button id="btnDemo">回到內建範例</button>
+  </div>
+
+  <h2>用自己的圖</h2>
+  <div class="stats">把圖片拖到頁面上，或用下面的按鈕選檔。檔名含 depth、disp、zmap 的當深度圖（越亮越近），其他當彩色圖。只給一張彩色圖也可以：程式會用 AI 自動估一張深度圖；若同時給了深度圖，就以你的深度圖為準。</div>
+  <div class="btns"><button id="btnPick">選擇圖片…</button><button id="btnAI">用 AI 估目前這張圖的深度</button></div>
+  <div class="stats" style="margin-top:6px">AI 估深度：照片只在你的瀏覽器裡計算，不會上傳。第一次使用要連網，下載函式庫（來自 cdn.jsdelivr.net）和模型（來自 huggingface.co，約 27 MB）。估出來只有相對遠近，沒有真實公尺數。對內建範例按這顆鈕，可以比較 AI 估的和程式算的真實深度差多少。</div>
+  <input id="filePick" type="file" accept="image/*" multiple style="display:none">
+
+  <h2>統計</h2>
+  <div class="stats" id="stats"></div>
+  <div id="msg"></div>
+</div>
+
+<script>
+"use strict";
+// ============================================================
+// 第一部分：純數學（不碰網頁元素，方便單獨檢查）
+// ============================================================
+// ===PURE-BEGIN===
+const FOV_DEG = 60;                 // 垂直視角（度）
+const GRAVITY = 9.8;                // 重力（公尺／秒²）
+const BOUNCE = 0.7;                 // 彈性係數
+const BALL_R = 0.15;                // 球半徑（公尺）
+const THROW_SPEED = 8;              // 丟球初速（公尺／秒）
+const PHYS_DT = 1 / 120;            // 物理固定步長
+const NEAR_Z = 1.6, DEFAULT_FAR_Z = 8;   // 灰階／AI 深度換算：最近固定 1.6 公尺，最遠由滑桿決定（預設 8 公尺）
+const ORBIT_YAW_DEG = 30, ORBIT_PITCH_DEG = 20;   // 「限制旋轉角度」的範圍
+
+// ---- 小工具：矩陣（欄優先，與 WebGL 一致）----
+function mat4Mul(a, b) {
+  const o = new Float32Array(16);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+    let s = 0;
+    for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k];
+    o[c * 4 + r] = s;
+  }
+  return o;
+}
+function mat4Identity() { const m = new Float32Array(16); m[0] = m[5] = m[10] = m[15] = 1; return m; }
+function mat4Translate(x, y, z) { const m = mat4Identity(); m[12] = x; m[13] = y; m[14] = z; return m; }
+function mat4RotX(a) { const m = mat4Identity(), c = Math.cos(a), s = Math.sin(a); m[5] = c; m[6] = s; m[9] = -s; m[10] = c; return m; }
+function mat4RotY(a) { const m = mat4Identity(), c = Math.cos(a), s = Math.sin(a); m[0] = c; m[2] = -s; m[8] = s; m[10] = c; return m; }
+function mat4Perspective(fovyRad, aspect, n, f) {
+  const t = Math.tan(fovyRad / 2), m = new Float32Array(16);
+  m[0] = 1 / (aspect * t); m[5] = 1 / t; m[10] = (f + n) / (n - f); m[11] = -1; m[14] = 2 * f * n / (n - f);
+  return m;
+}
+function mat4MulVec(m, x, y, z) { // 回傳齊次座標 [x,y,z,w]
+  return [0, 1, 2, 3].map(r => m[r] * x + m[4 + r] * y + m[8 + r] * z + m[12 + r]);
+}
+
+// ---- 環繞鏡頭：繞目標點 T 旋轉。yaw 左右、pitch 上下（弧度）、dist 距離 ----
+// 視圖矩陣 V = 平移(0,0,-dist) · Rx(pitch) · Ry(-yaw) · 平移(-T)
+function viewMatrix(yaw, pitch, dist, T) {
+  let m = mat4Translate(-T[0], -T[1], -T[2]);
+  m = mat4Mul(mat4RotY(-yaw), m);
+  m = mat4Mul(mat4RotX(pitch), m);
+  return mat4Mul(mat4Translate(0, 0, -dist), m);
+}
+// 把鏡頭座標系的向量轉到世界座標：先 Rx(-pitch)，再 Ry(yaw)
+function camToWorld(yaw, pitch, v) {
+  const cp = Math.cos(-pitch), sp = Math.sin(-pitch);
+  const y1 = v[1] * cp - v[2] * sp, z1 = v[1] * sp + v[2] * cp, x1 = v[0];
+  const cy = Math.cos(yaw), sy = Math.sin(yaw);
+  return [x1 * cy + z1 * sy, y1, -x1 * sy + z1 * cy];
+}
+function cameraEye(yaw, pitch, dist, T) {
+  const o = camToWorld(yaw, pitch, [0, 0, dist]);
+  return [T[0] + o[0], T[1] + o[1], T[2] + o[2]];
+}
+// 畫布正規化座標（0~1，左上原點）→ 世界座標的射線方向
+function pickRayDir(yaw, pitch, aspect, nx, ny) {
+  const t = Math.tan(FOV_DEG * Math.PI / 360);
+  let d = [(nx * 2 - 1) * aspect * t, (1 - ny * 2) * t, -1];
+  const len = Math.hypot(d[0], d[1], d[2]);
+  d = [d[0] / len, d[1] / len, d[2] / len];
+  return camToWorld(yaw, pitch, d);
+}
+
+// ---- 內建範例：用解析式光線投射產生「彩色圖」與「深度圖」----
+// 之後的重建只會用到這兩個陣列，不會再回頭用這裡的幾何。
+function hash2(i, j) { const s = Math.sin(i * 12.9898 + j * 78.233) * 43758.5453; return s - Math.floor(s); }
+function generateScene(W, H) {
+  const f = (H / 2) / Math.tan(FOV_DEG * Math.PI / 360), cx = W / 2, cy = H / 2;
+  const color = new Uint8ClampedArray(W * H * 4);
+  const depth = new Float32Array(W * H);
+  const HALF_W = 2, FLOOR_Y = -1.5, CEIL_Y = 1.5, END_Z = -24;
+  const boxes = [ // 靠牆的箱子／方柱（min、max、顏色）
+    { mn: [-2, -1.5, -7], mx: [-1.1, -0.2, -5.8], col: [205, 70, 60] },
+    { mn: [1.0, -1.5, -11], mx: [2, 0.3, -9.5], col: [60, 105, 205] },
+    { mn: [-2, -1.5, -15], mx: [-0.9, 0.6, -13], col: [230, 150, 50] },
+    { mn: [1.2, -1.5, -4.5], mx: [2, -0.5, -3.6], col: [70, 170, 90] }
+  ];
+  const ball = { c: [0.5, -1.1, -8], r: 0.4 };
+  const LIGHT = [0, 1.0, -6];
+  const frac = x => x - Math.floor(x);
+
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    const dx = (i + 0.5 - cx) / f, dy = (cy - (j + 0.5)) / f; // 射線方向 (dx,dy,-1)，所以 t 就是到鏡頭平面的深度
+    let t = Infinity, nx = 0, ny = 0, nz = 0, mat = 0, bi = -1;
+    const plane = (tt, m, a, b, c) => { if (tt > 0.01 && tt < t) { t = tt; mat = m; nx = a; ny = b; nz = c; } };
+    // 房間：取最近的牆面
+    if (dy < 0) plane(FLOOR_Y / dy, 1, 0, 1, 0);
+    if (dy > 0) plane(CEIL_Y / dy, 2, 0, -1, 0);
+    if (dx < 0) plane(-HALF_W / dx, 3, 1, 0, 0);
+    if (dx > 0) plane(HALF_W / dx, 4, -1, 0, 0);
+    plane(-END_Z, 5, 0, 0, 1);
+    // 箱子：射線與長方體相交（slab 法）
+    const d = [dx, dy, -1];
+    for (let b = 0; b < boxes.length; b++) {
+      const bx = boxes[b]; let t0 = 0.01, t1 = Infinity, ax = -1, sg = 0, miss = false;
+      for (let a = 0; a < 3; a++) {
+        if (Math.abs(d[a]) < 1e-9) { if (0 < bx.mn[a] || 0 > bx.mx[a]) { miss = true; break; } continue; }
+        let ta = bx.mn[a] / d[a], tb = bx.mx[a] / d[a], s = d[a] > 0 ? -1 : 1;
+        if (ta > tb) { const tmp = ta; ta = tb; tb = tmp; }
+        if (ta > t0) { t0 = ta; ax = a; sg = s; }
+        if (tb < t1) t1 = tb;
+      }
+      if (!miss && ax >= 0 && t0 < t1 && t0 < t) { t = t0; mat = 6; bi = b; nx = ny = nz = 0; if (ax === 0) nx = sg; else if (ax === 1) ny = sg; else nz = sg; }
+    }
+    // 球
+    {
+      const a = dx * dx + dy * dy + 1, dc = dx * ball.c[0] + dy * ball.c[1] - ball.c[2];
+      const cc = ball.c[0] * ball.c[0] + ball.c[1] * ball.c[1] + ball.c[2] * ball.c[2] - ball.r * ball.r;
+      const disc = dc * dc - a * cc;
+      if (disc > 0) {
+        const ts = (dc - Math.sqrt(disc)) / a;
+        if (ts > 0.01 && ts < t) {
+          t = ts; mat = 7;
+          nx = (ts * dx - ball.c[0]) / ball.r; ny = (ts * dy - ball.c[1]) / ball.r; nz = (-ts - ball.c[2]) / ball.r;
+        }
+      }
+    }
+    const px = t * dx, py = t * dy, pz = -t;
+    // 材質顏色（紋理）
+    let col = [128, 128, 128];
+    if (mat === 1) {           // 地板：磁磚＋格線＋中央紅地毯
+      const chk = (Math.floor(px) + Math.floor(pz)) & 1;
+      col = chk ? [150, 140, 125] : [100, 94, 88];
+      if (Math.abs(px) < 0.5) col = chk ? [150, 55, 55] : [120, 40, 42];
+      if (frac(px) < 0.03 || frac(pz) < 0.03) col = [45, 40, 38];
+    } else if (mat === 2) {    // 天花板：分格＋燈條
+      col = [205, 205, 215];
+      if (frac(pz / 2) < 0.04 || frac(px / 2 + 0.5) < 0.04) col = [120, 120, 135];
+      if (Math.abs(px) < 0.25 && frac(pz / 4) < 0.5) col = [255, 250, 225];
+    } else if (mat === 3 || mat === 4) { // 左右牆：橫條＋踢腳板＋直縫
+      col = (Math.floor((py + 3) / 0.5) & 1) ? [172, 178, 195] : [138, 150, 172];
+      if (py < -1.25) col = [80, 66, 58];
+      if (frac(pz / 2) < 0.03) col = [60, 62, 74];
+    } else if (mat === 5) {    // 盡頭的牆：磚紅格板＋一扇深色門
+      col = (Math.floor((px + 2) / 0.5) + Math.floor((py + 2) / 0.5)) & 1 ? [168, 118, 88] : [150, 102, 76];
+      if (frac((px + 2) / 0.5) < 0.05 || frac((py + 2) / 0.5) < 0.05) col = [95, 70, 55];
+      if (Math.abs(px) < 0.6 && py < 0.7) col = (Math.abs(px) > 0.5 || py > 0.6) ? [200, 170, 60] : [35, 45, 85];
+    } else if (mat === 6) {    // 箱子：本色＋橫條＋邊緣變暗
+      const b = boxes[bi]; col = b.col.slice();
+      const stripe = (Math.floor(py / 0.3) & 1) ? 0.88 : 1.0;
+      col = col.map(v => v * stripe);
+      const ex = Math.min(Math.abs(px - b.mn[0]), Math.abs(px - b.mx[0])), ey = Math.min(Math.abs(py - b.mn[1]), Math.abs(py - b.mx[1])), ez = Math.min(Math.abs(pz - b.mn[2]), Math.abs(pz - b.mx[2]));
+      const small = [ex, ey, ez].sort((p, q) => p - q);
+      if (small[1] < 0.06) col = col.map(v => v * 0.55);
+    } else if (mat === 7) {    // 球：黃底白條
+      col = Math.sin(ny * 14) > 0.55 ? [250, 250, 245] : [240, 200, 40];
+    }
+    // 烤進固定光照（讓它像一張照片）
+    const lx = LIGHT[0] - px, ly = LIGHT[1] - py, lz = LIGHT[2] - pz;
+    const d2 = lx * lx + ly * ly + lz * lz, ll = Math.sqrt(d2);
+    const diff = Math.max(0, (nx * lx + ny * ly + nz * lz) / ll);
+    const shade = (0.4 + 1.1 * diff / (1 + 0.01 * d2)) * (0.95 + 0.1 * hash2(i, j));
+    const k = (j * W + i);
+    color[k * 4] = col[0] * shade; color[k * 4 + 1] = col[1] * shade; color[k * 4 + 2] = col[2] * shade; color[k * 4 + 3] = 255;
+    depth[k] = t;
+  }
+  return { W, H, color, depth };
+}
+
+// ---- 重建：只使用「顏色 RGBA」與「深度 Float32」----
+// 反投影：每個像素 (u,v)、深度 z → 3D 位置；也算貼圖座標與每頂點法線。
+function buildMesh(scene) {
+  const { W, H, depth } = scene, n = W * H;
+  const f = (H / 2) / Math.tan(FOV_DEG * Math.PI / 360), cx = W / 2, cy = H / 2;
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), uv = new Float32Array(n * 2), lz = new Float32Array(n);
+  let minZ = Infinity, maxZ = 0;
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    const k = j * W + i, z = depth[k];
+    pos[k * 3] = (i + 0.5 - cx) * z / f;        // x = (u-cx)*z/f（u 取像素中心）
+    pos[k * 3 + 1] = (cy - (j + 0.5)) * z / f;  // y = (cy-v)*z/f
+    pos[k * 3 + 2] = -z;                        // 往 -Z 方向
+    uv[k * 2] = (i + 0.5) / W; uv[k * 2 + 1] = (j + 0.5) / H;
+    lz[k] = Math.log(z);
+    if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+  }
+  // 法線：用左右、上下鄰居（挑深度較接近的一側，避免跨越邊緣）的 3D 位置做外積
+  const sub = (a, b) => [pos[a * 3] - pos[b * 3], pos[a * 3 + 1] - pos[b * 3 + 1], pos[a * 3 + 2] - pos[b * 3 + 2]];
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    const k = j * W + i;
+    const dR = i < W - 1 ? Math.abs(lz[k + 1] - lz[k]) : Infinity, dL = i > 0 ? Math.abs(lz[k] - lz[k - 1]) : Infinity;
+    const hv = dR <= dL ? sub(k + 1, k) : sub(k, k - 1);          // 沿 +u 的向量
+    const dD = j < H - 1 ? Math.abs(lz[k + W] - lz[k]) : Infinity, dU = j > 0 ? Math.abs(lz[k] - lz[k - W]) : Infinity;
+    const vv = dD <= dU ? sub(k + W, k) : sub(k, k - W);          // 沿 +v（往下）的向量
+    let nx = vv[1] * hv[2] - vv[2] * hv[1], ny = vv[2] * hv[0] - vv[0] * hv[2], nz = vv[0] * hv[1] - vv[1] * hv[0];
+    let len = Math.hypot(nx, ny, nz);
+    if (len < 1e-12) { nx = 0; ny = 0; nz = 1; len = 1; }
+    nx /= len; ny /= len; nz /= len;
+    // 確保朝向鏡頭一側（鏡頭在原點，點到鏡頭的方向是 -P）
+    if (nx * pos[k * 3] + ny * pos[k * 3 + 1] + nz * pos[k * 3 + 2] > 0) { nx = -nx; ny = -ny; nz = -nz; }
+    nor[k * 3] = nx; nor[k * 3 + 1] = ny; nor[k * 3 + 2] = nz;
+  }
+  const sorted = depth.slice().sort();
+  const median = sorted[sorted.length >> 1];
+  return { W, H, f, cx, cy, depth, pos, nor, uv, lz, minZ, maxZ, median };
+}
+
+// 連三角形：相鄰四個像素連成兩個三角形；三個頂點 log(深度) 的最大最小差超過門檻就不連
+function buildIndices(mesh, thr, use32) {
+  const { W, H, lz } = mesh;
+  const idx = use32 ? new Uint32Array((W - 1) * (H - 1) * 6) : new Uint16Array((W - 1) * (H - 1) * 6);
+  let c = 0;
+  const tri = (a, b, d) => {
+    const x = lz[a], y = lz[b], z = lz[d];
+    if (Math.max(x, y, z) - Math.min(x, y, z) <= thr) { idx[c++] = a; idx[c++] = b; idx[c++] = d; }
+  };
+  for (let j = 0; j < H - 1; j++) for (let i = 0; i < W - 1; i++) {
+    const a = j * W + i, b = a + 1, cc = a + W, d = cc + 1;
+    tri(a, cc, b); tri(b, cc, d);
+  }
+  return idx.subarray(0, c);
+}
+// 線框用：把每個三角形拆成三條邊
+function buildLineIndices(tris, use32) {
+  const n = tris.length / 3, out = use32 ? new Uint32Array(n * 6) : new Uint16Array(n * 6);
+  for (let t = 0; t < n; t++) {
+    const a = tris[t * 3], b = tris[t * 3 + 1], c = tris[t * 3 + 2], o = t * 6;
+    out[o] = a; out[o + 1] = b; out[o + 2] = b; out[o + 3] = c; out[o + 4] = c; out[o + 5] = a;
+  }
+  return out;
+}
+
+// ---- 使用者深度圖：灰階（越亮越近）→ 深度 ----
+// 先用倒數（視差）線性內插（最近 NEAR_Z、最遠 farZ 公尺），做 2～3 次保邊平滑，再轉回深度。
+function grayToDepth(gray, W, H, passes, farZ) {
+  const invN = 1 / NEAR_Z, invF = 1 / (farZ || DEFAULT_FAR_Z), n = W * H;
+  let a = new Float32Array(n), b = new Float32Array(n);
+  for (let k = 0; k < n; k++) a[k] = invF + (gray[k] / 255) * (invN - invF);
+  for (let p = 0; p < passes; p++) {
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+      const k = j * W + i, c = a[k]; let sum = c, cnt = 1;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        if (!di && !dj) continue;
+        const ii = i + di, jj = j + dj;
+        if (ii < 0 || jj < 0 || ii >= W || jj >= H) continue;
+        const v = a[jj * W + ii];
+        if (Math.abs(v - c) / c < 0.1) { sum += v; cnt++; } // 只和深度接近的鄰居平均
+      }
+      b[k] = sum / cnt;
+    }
+    const t = a; a = b; b = t;
+  }
+  const z = new Float32Array(n);
+  for (let k = 0; k < n; k++) z[k] = 1 / a[k];
+  return z;
+}
+
+// ---- 旋轉角度夾限：yaw 夾在 ±30 度、pitch 夾在 ±20 度（輸入輸出都是弧度）----
+function clampOrbit(yaw, pitch) {
+  const my = ORBIT_YAW_DEG * Math.PI / 180, mp = ORBIT_PITCH_DEG * Math.PI / 180;
+  return [Math.max(-my, Math.min(my, yaw)), Math.max(-mp, Math.min(mp, pitch))];
+}
+
+// ---- 丟球與潑水共用：深度格查表 ----
+// 3D 點投影回原圖像素，回傳格子編號；在鏡頭後方或落在圖外回傳 -1。
+function projectToGrid(p, M) {
+  const zz = -p[2];
+  if (zz < 0.05) return -1;                                     // 在鏡頭後方
+  const i = Math.floor(M.cx + p[0] * M.f / zz), j = Math.floor(M.cy - p[1] * M.f / zz);
+  if (i < 0 || j < 0 || i >= M.W || j >= M.H) return -1;        // 投影落在圖外
+  return j * M.W + i;
+}
+// 半徑 r 的球心 p 是否撞到該格表面；撞到回傳格子資訊，沒撞到回傳 null。
+function probeSurface(p, M, r) {
+  const k = projectToGrid(p, M);
+  if (k < 0) return null;
+  const zz = -p[2], d = M.depth[k];
+  const nx = M.nor[k * 3], ny = M.nor[k * 3 + 1], nz = M.nor[k * 3 + 2];
+  // 球心到該格表面切平面的有號距離（>0 表示在表面前方）
+  const dist = (p[0] - M.pos[k * 3]) * nx + (p[1] - M.pos[k * 3 + 1]) * ny + (p[2] - M.pos[k * 3 + 2]) * nz;
+  if (dist < -1.0) return null;                                 // 球在表面後方超過 1 公尺（沿法線量），不算撞到
+  if (!(zz + r > d || dist < r)) return null;
+  return { k, dist, nx, ny, nz };
+}
+// ---- 丟球：沒有物理引擎，用深度格查表 ----
+// 球心投影回原圖像素，查該格深度與法線；撞到就推出表面並反射速度。
+function collideBall(b, M) {
+  const h = probeSurface(b.p, M, BALL_R);
+  if (!h) return false;
+  b.hitK = h.k;                                                 // 記下撞到的格子（沾色、留痕用）
+  const { nx, ny, nz, dist } = h;
+  const push = Math.max(0, BALL_R - dist);                      // 沿法線推回表面外
+  b.p[0] += nx * push; b.p[1] += ny * push; b.p[2] += nz * push;
+  const vn = b.v[0] * nx + b.v[1] * ny + b.v[2] * nz;
+  if (vn < 0) {
+    const e = -vn > 0.6 ? 1 + BOUNCE : 1;                       // 很小的撞擊不彈，避免抖動
+    b.v[0] -= e * vn * nx; b.v[1] -= e * vn * ny; b.v[2] -= e * vn * nz;
+  }
+  b.v[0] *= 0.99; b.v[1] *= 0.99; b.v[2] *= 0.99;               // 接觸時的輕微摩擦
+  return true;
+}
+// st（水痕圖層）有給時，球碰到表面會沾色／留下拖痕；回傳水痕圖層是否有變動
+function stepBall(b, dt, M, st) {
+  b.v[1] -= GRAVITY * dt;
+  b.p[0] += b.v[0] * dt; b.p[1] += b.v[1] * dt; b.p[2] += b.v[2] * dt;
+  const hit = collideBall(b, M);
+  const changed = (hit && st) ? ballTouch(b, M, st) : false;
+  b.age += dt;
+  const sp = Math.hypot(b.v[0], b.v[1], b.v[2]);
+  b.rest = (hit && sp < 0.3) ? b.rest + dt : 0;                 // 停得夠久就移除
+  if (b.rest > 2.5 || b.age > 25 || Math.hypot(b.p[0], b.p[1], b.p[2]) > 120 || b.p[1] < -30) b.dead = true;
+  return changed;
+}
+
+
+// ---- 潑水與水痕（水痕畫在原圖像素空間的染色圖層，用 3D 距離決定染哪些像素）----
+const DROP_MAX = 240, DRIP_MAX = 200;
+const STAIN_ALPHA_CAP = 0.92;       // 水痕累積 alpha 上限
+const SAME_SURFACE_LOG = 0.15;      // log 深度差超過這個就視為不同表面／深度不連續
+const DRIP_STEP = 0.02;             // 流痕每步前進的公尺數
+// 可給種子的小型亂數產生器（0~1），讓檢查可重現
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+const smoothstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+// 水滴：從 eye 沿 axis 噴出一把 28 顆，方向在半角 halfAngle（弧度）的圓錐內均勻散開；speedOf(rnd) 給每顆的初速
+function sprayDroplets(eye, axis, halfAngle, speedOf, rgb, rnd) {
+  // 以 axis 為軸建立一組正交基底
+  const up = Math.abs(axis[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+  let ax = [up[1] * axis[2] - up[2] * axis[1], up[2] * axis[0] - up[0] * axis[2], up[0] * axis[1] - up[1] * axis[0]];
+  const al = Math.hypot(ax[0], ax[1], ax[2]); ax = ax.map(x => x / al);
+  const ay = [axis[1] * ax[2] - axis[2] * ax[1], axis[2] * ax[0] - axis[0] * ax[2], axis[0] * ax[1] - axis[1] * ax[0]];
+  const out = [];
+  for (let n = 0; n < 28; n++) {
+    const th = halfAngle * Math.sqrt(rnd()), ph = rnd() * 2 * Math.PI;   // 圓錐內均勻散開
+    const s = Math.sin(th), c = Math.cos(th), cp = Math.cos(ph), sp = Math.sin(ph);
+    const sp8 = speedOf(rnd);
+    const v = [0, 1, 2].map(i => (axis[i] * c + (ax[i] * cp + ay[i] * sp) * s) * sp8);
+    out.push({ p: eye.slice(), v, r: 0.035 + 0.025 * rnd(), age: 0, seen: false, dead: false, color: rgb });
+  }
+  return out;
+}
+// 沒有瞄準目標時：沿點擊方向直射，圓錐 ±6 度，初速 7～9 公尺／秒
+function makeDroplets(eye, dir, rgb, rnd) {
+  return sprayDroplets(eye, dir, 6 * Math.PI / 180, r => 7 + 2 * r(), rgb, rnd);
+}
+// 瞄準版：用拋物線解出初速，讓中心水滴剛好在 T 秒後落在 target。
+// v0 = (target − eye) ÷ T − 0.5 × g × T，g = (0, −9.8, 0)；散開角度隨距離縮小，落點大約散在半徑 0.35 公尺內。
+function makeAimedDroplets(eye, target, rgb, rnd) {
+  const dlt = [target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]];
+  const dist = Math.hypot(dlt[0], dlt[1], dlt[2]);
+  // 飛行時間 T = dist/14 限制在 0.2～0.6 秒（上限壓低，遠處的拋物線才不會高到撞上天花板）
+  const T = Math.max(0.2, Math.min(0.6, dist / 14));
+  const v0 = [dlt[0] / T, dlt[1] / T + 0.5 * GRAVITY * T, dlt[2] / T];
+  const sp0 = Math.hypot(v0[0], v0[1], v0[2]), axis = v0.map(x => x / sp0);
+  const half = Math.max(1.5, Math.min(6, Math.atan(0.35 / dist) * 180 / Math.PI)) * Math.PI / 180;
+  return sprayDroplets(eye, axis, half, r => sp0 * (0.95 + 0.1 * r()), rgb, rnd);
+}
+// 射線對深度格求交：從 origin 沿 dir 每 0.05 公尺走一步（最遠 60 公尺），把點投影回深度格；
+// 該點深度 ≥ 該格表面深度、且沒超過表面後方 1 公尺就算打到，再用二分法收斂，最後用該格切平面修正落點。
+// 回傳 { hit, point, k }。
+function raycastDepthGrid(M, origin, dir, maxDist, step) {
+  maxDist = maxDist || 60; step = step || 0.05;
+  const at = t => [origin[0] + dir[0] * t, origin[1] + dir[1] * t, origin[2] + dir[2] * t];
+  const hitAt = t => {
+    const p = at(t), k = projectToGrid(p, M);
+    if (k < 0) return -1;
+    const zz = -p[2], d = M.depth[k];
+    return (zz >= d && zz < d + 1.0) ? k : -1;
+  };
+  let prev = 0;
+  for (let t = step; t <= maxDist; t += step) {
+    if (hitAt(t) >= 0) {
+      let lo = prev, hi = t;
+      for (let it = 0; it < 12; it++) { const mid = (lo + hi) / 2; if (hitAt(mid) >= 0) hi = mid; else lo = mid; }
+      let k = hitAt(hi), p = at(hi);
+      // 遠處一格很大（地板一格可達 2 公尺深），用該格切平面對射線求交，得到更準的落點
+      const n = [M.nor[k * 3], M.nor[k * 3 + 1], M.nor[k * 3 + 2]], dn = dir[0] * n[0] + dir[1] * n[1] + dir[2] * n[2];
+      if (dn < -0.05) {
+        const tp = ((M.pos[k * 3] - origin[0]) * n[0] + (M.pos[k * 3 + 1] - origin[1]) * n[1] + (M.pos[k * 3 + 2] - origin[2]) * n[2]) / dn;
+        if (tp > 0 && Math.abs(tp - hi) < 3.0) {
+          const p2 = at(tp), k2 = projectToGrid(p2, M);
+          if (k2 >= 0 && Math.abs(M.lz[k2] - M.lz[k]) < SAME_SURFACE_LOG) { p = p2; k = k2; }
+        }
+      }
+      return { hit: true, point: p, k };
+    }
+    prev = t;
+  }
+  return { hit: false, point: null, k: -1 };
+}
+// 水滴前進一步。撞到表面回傳 { k, P }（撞擊格與該格的 3D 位置）並標記 dead；否則回傳 null。
+function stepDroplet(dr, dt, M) {
+  dr.v[1] -= GRAVITY * dt;
+  dr.p[0] += dr.v[0] * dt; dr.p[1] += dr.v[1] * dt; dr.p[2] += dr.v[2] * dt;
+  dr.age += dt;
+  if (dr.age > 8 || Math.hypot(dr.p[0], dr.p[1], dr.p[2]) > 120 || dr.p[1] < -30) { dr.dead = true; return null; }
+  const k = projectToGrid(dr.p, M);
+  if (k < 0) { if (dr.seen) dr.dead = true; return null; }    // 進過畫面後又飛出圖外或到鏡頭後方：移除、不留痕
+  dr.seen = true;
+  const h = probeSurface(dr.p, M, dr.r);
+  if (!h) return null;
+  dr.dead = true;
+  return { k: h.k, P: [M.pos[h.k * 3], M.pos[h.k * 3 + 1], M.pos[h.k * 3 + 2]] };
+}
+
+// 畫一塊水痕。st 是 W×H 的 RGBA（Uint8ClampedArray，非預乘）。
+// 對撞擊格 k 周圍的方框內每個像素：用 3D 距離判斷、跳過不同表面、邊緣用角度雜訊做得不規則並柔化、再用 over 混色。回傳染了幾個像素。
+function paintStain(st, M, k, P, R, rgb, alpha, seed) {
+  const { W, H, f, pos, lz, depth } = M;
+  const ki = k % W, kj = (k / W) | 0;
+  const pr = Math.min(36, Math.ceil(R * 1.25 * f / depth[k]) + 2);   // 方框像素半徑（有上限，避免太慢）
+  // 邊緣雜訊：幾個角度諧波疊加，權重和為 1，所以雜訊值在 0~1
+  const rnd = mulberry32(seed), HM = [2, 3, 5, 7], HW = [0.4, 0.3, 0.2, 0.1], PH = HM.map(() => rnd() * 2 * Math.PI);
+  let painted = 0;
+  for (let y = Math.max(0, kj - pr); y <= Math.min(H - 1, kj + pr); y++) {
+    for (let x = Math.max(0, ki - pr); x <= Math.min(W - 1, ki + pr); x++) {
+      const j = y * W + x;
+      if (Math.abs(lz[j] - lz[k]) > SAME_SURFACE_LOG) continue;       // 不在同一個表面（避免染到後面遠處的牆）
+      const dx = pos[j * 3] - P[0], dy = pos[j * 3 + 1] - P[1], dz = pos[j * 3 + 2] - P[2];
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      const th = Math.atan2(y - kj, x - ki);
+      let nz = 0; for (let h = 0; h < 4; h++) nz += HW[h] * Math.sin(HM[h] * th + PH[h]);
+      const effR = R * (0.75 + 0.35 * (0.5 + 0.5 * nz));              // 有效半徑 0.75R～1.1R
+      if (d >= effR) continue;
+      const sa = alpha * (1 - smoothstep(0.55, 1.0, d / effR));       // 中心實、邊緣漸淡
+      if (sa <= 0.002) continue;
+      const o = j * 4, da = st[o + 3] / 255, oa = sa + da * (1 - sa);  // over 混色
+      st[o] = (rgb[0] * sa + st[o] * da * (1 - sa)) / oa;
+      st[o + 1] = (rgb[1] * sa + st[o + 1] * da * (1 - sa)) / oa;
+      st[o + 2] = (rgb[2] * sa + st[o + 2] * da * (1 - sa)) / oa;
+      st[o + 3] = Math.min(oa, STAIN_ALPHA_CAP) * 255;
+      painted++;
+    }
+  }
+  return painted;
+}
+// 把靠近表面的 3D 點 p 吸附到它投影到的那格的表面上；出圖外或與 k0 深度不連續回傳 null
+function surfaceStep(p, k0, M) {
+  const k = projectToGrid(p, M);
+  if (k < 0 || Math.abs(M.lz[k] - M.lz[k0]) > SAME_SURFACE_LOG) return null;
+  const n = [M.nor[k * 3], M.nor[k * 3 + 1], M.nor[k * 3 + 2]];
+  const dist = (p[0] - M.pos[k * 3]) * n[0] + (p[1] - M.pos[k * 3 + 1]) * n[1] + (p[2] - M.pos[k * 3 + 2]) * n[2];
+  return { k, n, p: [p[0] - n[0] * dist, p[1] - n[1] * dist, p[2] - n[2] * dist] };
+}
+// 一次水滴撞擊：主水痕＋3～6 個小濺點
+function splashStains(st, M, k, P, R, rgb, rnd, alpha) {
+  alpha = alpha || 0.8;
+  let painted = paintStain(st, M, k, P, R, rgb, alpha, (rnd() * 4294967296) >>> 0);
+  const n = [M.nor[k * 3], M.nor[k * 3 + 1], M.nor[k * 3 + 2]];
+  const ref = Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+  let t1 = [ref[1] * n[2] - ref[2] * n[1], ref[2] * n[0] - ref[0] * n[2], ref[0] * n[1] - ref[1] * n[0]];
+  const tl = Math.hypot(t1[0], t1[1], t1[2]); t1 = t1.map(x => x / tl);
+  const t2 = [n[1] * t1[2] - n[2] * t1[1], n[2] * t1[0] - n[0] * t1[2], n[0] * t1[1] - n[1] * t1[0]];
+  const cnt = 3 + Math.floor(rnd() * 4);                               // 3～6 個
+  for (let q = 0; q < cnt; q++) {
+    const ang = rnd() * 2 * Math.PI, dd = R * (1.2 + 1.3 * rnd()), rr = R * (0.15 + 0.2 * rnd());
+    const Q = [0, 1, 2].map(i => P[i] + (t1[i] * Math.cos(ang) + t2[i] * Math.sin(ang)) * dd);
+    const s = surfaceStep(Q, k, M);
+    if (s) painted += paintStain(st, M, s.k, s.p, rr, rgb, alpha, (rnd() * 4294967296) >>> 0);
+  }
+  return painted;
+}
+// 往下流：撞到較陡的表面時，約 60% 機率從水痕下緣長出 1～2 道流痕
+function makeDrips(M, k, P, R, rgb, rnd) {
+  const n = [M.nor[k * 3], M.nor[k * 3 + 1], M.nor[k * 3 + 2]];
+  if (Math.abs(n[1]) >= 0.6 || rnd() >= 0.6) return [];
+  const down = dripDirection(n);
+  if (!down) return [];
+  const side = [n[1] * down[2] - n[2] * down[1], n[2] * down[0] - n[0] * down[2], n[0] * down[1] - n[1] * down[0]];
+  const out = [], cnt = rnd() < 0.5 ? 1 : 2;
+  for (let q = 0; q < cnt; q++) {
+    const off = (rnd() - 0.5) * 0.8 * R;
+    const s = surfaceStep([0, 1, 2].map(i => P[i] + down[i] * R * 0.7 + side[i] * off), k, M);
+    if (!s) continue;
+    out.push({ k: s.k, p: s.p, len: 0, maxLen: 0.3 + 0.9 * rnd(), speed: 0.4 + 0.4 * rnd(), budget: 0,
+      r: 0.02 + 0.015 * rnd(), a0: 0.55, color: rgb, seed: (rnd() * 4294967296) >>> 0, dead: false });
+  }
+  return out;
+}
+// 重力投影到表面（g − (g·n)n）後正規化；表面水平時回傳 null
+function dripDirection(n) {
+  const t = [n[1] * n[0], -1 + n[1] * n[1], n[1] * n[2]], l = Math.hypot(t[0], t[1], t[2]);
+  return l < 1e-3 ? null : [t[0] / l, t[1] / l, t[2] / l];
+}
+// 流痕前進一步（0.02 公尺）並畫一個小圓點；停止條件成立時標記 dead。回傳是否有畫。
+function dripStepOnce(dr, st, M) {
+  const k = dr.k, n = [M.nor[k * 3], M.nor[k * 3 + 1], M.nor[k * 3 + 2]];
+  const dir = dripDirection(n);
+  if (!dir) { dr.dead = true; return false; }
+  const s = surfaceStep([dr.p[0] + dir[0] * DRIP_STEP, dr.p[1] + dir[1] * DRIP_STEP, dr.p[2] + dir[2] * DRIP_STEP], k, M);
+  if (!s || Math.abs(s.n[1]) > 0.75) { dr.dead = true; return false; }   // 出圖外、深度不連續、走到較平的表面（地板）
+  dr.len += DRIP_STEP; dr.k = s.k; dr.p = s.p;
+  if (dr.len > dr.maxLen) { dr.dead = true; return false; }
+  paintStain(st, M, s.k, s.p, dr.r, dr.color, dr.a0 * (1 - 0.75 * dr.len / dr.maxLen), dr.seed);
+  return true;
+}
+// 流痕依速度（公尺／秒）累積流動量，每滿一步就前進一步
+function dripAdvance(dr, dt, st, M) {
+  dr.budget += dr.speed * dt;
+  let painted = false;
+  while (dr.budget >= DRIP_STEP && !dr.dead) { dr.budget -= DRIP_STEP; if (dripStepOnce(dr, st, M)) painted = true; }
+  return painted;
+}
+// 非預乘 RGBA → 預乘後的 Uint8（上傳貼圖用，這樣 LINEAR 過濾時邊緣顏色才不會變暗）
+function premultiplyStain(dst, src) {
+  for (let i = 0; i < src.length; i += 4) {
+    const a = src[i + 3] / 255;
+    dst[i] = src[i] * a + 0.5; dst[i + 1] = src[i + 1] * a + 0.5; dst[i + 2] = src[i + 2] * a + 0.5; dst[i + 3] = src[i + 3];
+  }
+}
+
+
+// ---- 球沾色與拖痕 ----
+const BALL_PAINT_ALPHA = 0.25, BALL_MARK_DIST = 0.07, BALL_MARK_COST = 0.02, PAINT_DIFF = 90;
+const colorDist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+function makeBall(p, v, colorIdx) {
+  return { p, v, age: 0, rest: 0, dead: false, color: colorIdx, paint: 0, paintColor: null, lastMark: null, marks: 0, hitK: -1 };
+}
+// 球碰到表面（格 b.hitK）：該格水痕夠濃就沾色；帶著顏料時每移動 0.07 公尺在接觸點留一小塊痕。回傳水痕是否有畫。
+function ballTouch(b, M, st) {
+  // 球心投影到的那格是「視線穿過球心後打到的表面」，比球實際接觸的位置遠；
+  // 所以改用接觸點（球心沿法線退一個半徑）再投影一次，找出球真正壓著的那格
+  let k = b.hitK, Q = [M.pos[k * 3], M.pos[k * 3 + 1], M.pos[k * 3 + 2]];
+  const n = [M.nor[k * 3], M.nor[k * 3 + 1], M.nor[k * 3 + 2]];
+  const q = [b.p[0] - n[0] * BALL_R, b.p[1] - n[1] * BALL_R, b.p[2] - n[2] * BALL_R], k2 = projectToGrid(q, M);
+  if (k2 >= 0 && Math.abs(M.lz[k2] - M.lz[k]) < SAME_SURFACE_LOG) { k = k2; Q = q; }
+  const o = k * 4, amt = b.paint || 0;
+  const cell = [st[o], st[o + 1], st[o + 2]];
+  if (st[o + 3] / 255 > BALL_PAINT_ALPHA && (!b.paintColor || colorDist(b.paintColor, cell) > PAINT_DIFF)) {
+    b.paintColor = cell; b.paint = 1; b.lastMark = b.p.slice();   // 剛沾色那一下不在同一格留痕
+    return false;
+  }
+  if (amt > 0.05 && b.paintColor &&
+      (!b.lastMark || Math.hypot(b.p[0] - b.lastMark[0], b.p[1] - b.lastMark[1], b.p[2] - b.lastMark[2]) > BALL_MARK_DIST)) {
+    b.marks = (b.marks || 0) + 1;
+    paintStain(st, M, k, Q, BALL_R * 0.6, b.paintColor, Math.min(0.8, 0.25 + 0.6 * amt),
+      ((b.color * 7919 + b.marks * 104729) >>> 0) + 1);
+    b.paint = amt - BALL_MARK_COST; b.lastMark = b.p.slice();
+    return true;
+  }
+  return false;
+}
+// 水滴飛進某顆球的半徑內：球沾上水滴的顏色（含量 1），水滴消失。回傳是否碰到。
+function dropletBallHit(dr, balls) {
+  for (const b of balls) {
+    if (b.dead) continue;
+    if (Math.hypot(dr.p[0] - b.p[0], dr.p[1] - b.p[1], dr.p[2] - b.p[2]) < BALL_R) {
+      b.paintColor = dr.color.slice(); b.paint = 1; b.lastMark = b.p.slice();
+      dr.dead = true;
+      return true;
+    }
+  }
+  return false;
+}
+
+// ---- 球和球互撞（只有球對球；等質量、恢復係數 0.8）----
+const BALL_BALL_E = 0.8;
+function collideBalls(balls) {
+  for (let i = 0; i < balls.length; i++) {
+    const a = balls[i]; if (a.dead) continue;
+    for (let j = i + 1; j < balls.length; j++) {
+      const b = balls[j]; if (b.dead) continue;
+      let dx = b.p[0] - a.p[0], dy = b.p[1] - a.p[1], dz = b.p[2] - a.p[2];
+      let d = Math.hypot(dx, dy, dz);
+      const minD = 2 * BALL_R;
+      if (d >= minD) continue;
+      if (d < 1e-9) { dx = 0; dy = 1; dz = 0; d = 1e-9; }          // 剛好重合：任選一個方向推開
+      const n = [dx / d, dy / d, dz / d], push = (minD - d) / 2;   // 沿球心連線各推開一半重疊量
+      for (let t = 0; t < 3; t++) { a.p[t] -= n[t] * push; b.p[t] += n[t] * push; }
+      const rel = (b.v[0] - a.v[0]) * n[0] + (b.v[1] - a.v[1]) * n[1] + (b.v[2] - a.v[2]) * n[2];
+      if (rel < 0) {                                                // 正在靠近：交換沿連線方向的速度分量（切線方向不變）
+        const c = (1 + BALL_BALL_E) * rel / 2;
+        for (let t = 0; t < 3; t++) { a.v[t] += c * n[t]; b.v[t] -= c * n[t]; }
+      }
+      a.rest = 0; b.rest = 0;
+    }
+  }
+}
+
+// ---- 史萊姆與雪球 ----
+const SLIME_R = 0.13, SNOW_R = 0.11, SLIME_MAX = 10, FRAG_MAX = 150;
+const SNOW_RGB = [240, 246, 255];
+// 瞄準用的初速：拋物線回推（同潑水），T = dist/14 限制在 0.2～0.6 秒
+function aimVelocity(eye, target) {
+  const dlt = [target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]];
+  const dist = Math.hypot(dlt[0], dlt[1], dlt[2]);
+  const T = Math.max(0.2, Math.min(0.6, dist / 14));
+  return [dlt[0] / T, dlt[1] / T + 0.5 * GRAVITY * T, dlt[2] / T];
+}
+function makeSlime(eye, v, rgb) {
+  return { state: 'fly', p: eye.slice(), v, r: SLIME_R, color: rgb, age: 0, seen: false, dead: false };
+}
+function makeSnowball(eye, v) {
+  return { p: eye.slice(), v, r: SNOW_R, color: SNOW_RGB, age: 0, seen: false, dead: false };
+}
+// 史萊姆撞到表面：黏住、留下較大的水痕（半徑 0.2、alpha 0.85、帶小濺點）；陡的表面就開始往下滑
+function slimeLand(sl, hit, M, st, rnd) {
+  const k = hit.k, n = [M.nor[k * 3], M.nor[k * 3 + 1], M.nor[k * 3 + 2]];
+  splashStains(st, M, k, hit.P, 0.2, sl.color, rnd, 0.85);
+  sl.k = k; sl.sp = hit.P.slice(); sl.n = n; sl.r0 = SLIME_R; sl.r = SLIME_R;
+  sl.len = 0; sl.budget = 0; sl.restT = 0; sl.speed = 0.15 + 0.15 * rnd(); sl.dead = false;
+  sl.v = [0, 0, 0];
+  sl.state = (Math.abs(n[1]) < 0.6 && dripDirection(n)) ? 'slide' : 'rest';
+  sl.seed = (rnd() * 4294967296) >>> 0;
+}
+function slimeStop(sl) { sl.state = 'rest'; sl.restT = 0; }
+// 史萊姆在陡的表面上往下滑一步（0.02 公尺）：留下粗的連續痕跡，本體縮小。回傳是否有畫。
+function slimeSlideOnce(sl, M, st) {
+  const dir = dripDirection([M.nor[sl.k * 3], M.nor[sl.k * 3 + 1], M.nor[sl.k * 3 + 2]]);
+  if (!dir) { slimeStop(sl); return false; }
+  const nxt = surfaceStep([sl.sp[0] + dir[0] * DRIP_STEP, sl.sp[1] + dir[1] * DRIP_STEP, sl.sp[2] + dir[2] * DRIP_STEP], sl.k, M);
+  if (!nxt || Math.abs(nxt.n[1]) > 0.75) { slimeStop(sl); return false; }   // 出圖外、深度不連續、滑到較平的表面
+  sl.len += DRIP_STEP; sl.k = nxt.k; sl.sp = nxt.p; sl.n = nxt.n;
+  sl.r = sl.r0 * Math.pow(0.6, sl.len);                          // 每滑 1 公尺約縮小 40%
+  paintStain(st, M, sl.k, sl.sp, 0.07, sl.color, 0.8, sl.seed);
+  if (sl.r < 0.05) slimeStop(sl);
+  return true;
+}
+// 史萊姆前進一步；回傳水痕是否有變動
+function stepSlime(sl, dt, M, st, rnd) {
+  if (sl.state === 'fly') {
+    const hit = stepDroplet(sl, dt, M);
+    if (hit) { slimeLand(sl, hit, M, st, rnd); return true; }
+    return false;
+  }
+  if (sl.state === 'slide') {
+    sl.budget += sl.speed * dt;
+    let painted = false;
+    while (sl.budget >= DRIP_STEP && sl.state === 'slide') { sl.budget -= DRIP_STEP; if (slimeSlideOnce(sl, M, st)) painted = true; }
+    return painted;
+  }
+  sl.restT += dt;                                                // 停下來的史萊姆約 6 秒後消失（水痕留著）
+  if (sl.restT > 6) sl.dead = true;
+  return false;
+}
+// 雪球撞到表面：留下白色雪痕（半徑 0.22、alpha 0.75、帶小濺點、無流痕），噴出 10～14 顆碎屑。回傳碎屑陣列。
+function snowBurst(sn, hit, M, st, rnd) {
+  splashStains(st, M, hit.k, hit.P, 0.22, SNOW_RGB, rnd, 0.75);
+  const k = hit.k, n = [M.nor[k * 3], M.nor[k * 3 + 1], M.nor[k * 3 + 2]];
+  const vn = sn.v[0] * n[0] + sn.v[1] * n[1] + sn.v[2] * n[2];
+  let rf = [sn.v[0] - 2 * vn * n[0], sn.v[1] - 2 * vn * n[1], sn.v[2] - 2 * vn * n[2]];   // 入射速度的反射方向
+  const rl = Math.hypot(rf[0], rf[1], rf[2]); rf = rl > 1e-9 ? rf.map(x => x / rl) : n.slice();
+  const out = [], cnt = 10 + Math.floor(rnd() * 5);
+  for (let q = 0; q < cnt; q++) {
+    // 反射方向加上隨機偏移，再保證落在法線那一側的半球
+    let rv = [rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 2 - 1]; const l = Math.hypot(rv[0], rv[1], rv[2]) || 1; rv = rv.map(x => x / l);
+    let d = [rf[0] + 0.8 * rv[0], rf[1] + 0.8 * rv[1], rf[2] + 0.8 * rv[2]];
+    const dl = Math.hypot(d[0], d[1], d[2]) || 1; d = d.map(x => x / dl);
+    const dn = d[0] * n[0] + d[1] * n[1] + d[2] * n[2];
+    if (dn < 0.05) d = [d[0] + n[0] * (0.05 - 2 * dn), d[1] + n[1] * (0.05 - 2 * dn), d[2] + n[2] * (0.05 - 2 * dn)];
+    const dl2 = Math.hypot(d[0], d[1], d[2]); d = d.map(x => x / dl2);
+    const sp = 1.5 + 2.5 * rnd();
+    out.push({ p: [hit.P[0] + n[0] * 0.08, hit.P[1] + n[1] * 0.08, hit.P[2] + n[2] * 0.08], v: d.map(x => x * sp),
+      r: 0.02 + 0.02 * rnd(), color: SNOW_RGB, age: 0, seen: false, dead: false });
+  }
+  return out;
+}
+// 碎屑前進一步：撞到表面留下一個很小的白點（半徑 0.04、alpha 0.5）後消失；超過 3 秒也消失。回傳水痕是否有變動。
+function stepFragment(fr, dt, M, st, rnd) {
+  const hit = stepDroplet(fr, dt, M);
+  if (hit) { paintStain(st, M, hit.k, hit.P, 0.04, SNOW_RGB, 0.5, (rnd() * 4294967296) >>> 0); return true; }
+  if (fr.age > 3) fr.dead = true;
+  return false;
+}
+
+// ---- AI 估深度的輸出處理 ----
+// 取第 p 百分位數（0~1），線性內插
+function percentile(arr, p) {
+  const s = Float32Array.from(arr).sort(), pos = p * (s.length - 1), lo = Math.floor(pos), hi = Math.min(s.length - 1, lo + 1);
+  return s[lo] + (s[hi] - s[lo]) * (pos - lo);
+}
+// 雙線性重取樣（像素中心對齊），把 w×h 的資料取成 W×H
+function resampleBilinear(src, w, h, W, H) {
+  const out = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) {
+    const sy = Math.max(0, Math.min(h - 1, (y + 0.5) * h / H - 0.5)), y0 = Math.floor(sy), y1 = Math.min(h - 1, y0 + 1), fy = sy - y0;
+    for (let x = 0; x < W; x++) {
+      const sx = Math.max(0, Math.min(w - 1, (x + 0.5) * w / W - 0.5)), x0 = Math.floor(sx), x1 = Math.min(w - 1, x0 + 1), fx = sx - x0;
+      const a = src[y0 * w + x0] * (1 - fx) + src[y0 * w + x1] * fx, b = src[y1 * w + x0] * (1 - fx) + src[y1 * w + x1] * fx;
+      out[y * W + x] = a * (1 - fy) + b * fy;
+    }
+  }
+  return out;
+}
+// 模型輸出（越大越近、沒有單位）→ 0~255 的浮點灰階（越亮越近）：
+// 重取樣到網格大小，用第 1、第 99 百分位數當下限上限做線性正規化，夾在 0~1。
+function normalizeAiDepth(data, w, h, W, H) {
+  const g = (w === W && h === H) ? Float32Array.from(data) : resampleBilinear(data, w, h, W, H);
+  const lo = percentile(g, 0.01), hi = percentile(g, 0.99);
+  if (!(hi - lo > 1e-9)) throw new Error("模型估出的深度幾乎沒有變化，無法使用");
+  for (let k = 0; k < g.length; k++) g[k] = Math.max(0, Math.min(1, (g[k] - lo) / (hi - lo))) * 255;
+  return g;
+}
+// ===PURE-END===
+
+// ============================================================
+// 第二部分：WebGL 與介面
+// ============================================================
+const $ = id => document.getElementById(id);
+const canvas = $("gl");
+const msgEl = $("msg");
+function showMsg(text, isErr) { msgEl.textContent = text; msgEl.className = isErr ? "err" : ""; msgEl.style.display = text ? "block" : "none"; }
+
+const gl = canvas.getContext("webgl", { preserveDrawingBuffer: true, antialias: true }) ||
+           canvas.getContext("experimental-webgl", { preserveDrawingBuffer: true });
+let canUint32 = false;
+if (!gl) {
+  showMsg("這個瀏覽器無法使用 WebGL，無法顯示立體畫面。", true);
+} else {
+  canUint32 = !!gl.getExtension("OES_element_index_uint"); // 32 位元索引；沒有就把格點降到 65535 頂點以內
+}
+
+// ---- 著色器（WebGL1 / GLSL ES 1.00）----
+const VS_RELIEF = [
+  "attribute vec3 aPos;",
+  "attribute vec3 aNor;",
+  "attribute vec2 aUv;",
+  "uniform mat4 uVP;",
+  "varying vec3 vPos;",
+  "varying vec3 vNor;",
+  "varying vec2 vUv;",
+  "void main() {",
+  "  vPos = aPos;",
+  "  vNor = aNor;",
+  "  vUv = aUv;",
+  "  gl_Position = uVP * vec4(aPos, 1.0);",
+  "}"
+].join("\n");
+const FS_RELIEF = [
+  "#ifdef GL_FRAGMENT_PRECISION_HIGH",
+  "precision highp float;",
+  "#else",
+  "precision mediump float;",
+  "#endif",
+  "varying vec3 vPos;",
+  "varying vec3 vNor;",
+  "varying vec2 vUv;",
+  "uniform sampler2D uTex;",
+  "uniform sampler2D uStain;",   // 水痕圖層（預乘 alpha，TEXTURE1）
+  "uniform float uMode;",      // 0 打光 1 原色 2 深度 3 法線 4 線框
+  "uniform vec3 uLight;",
+  "uniform float uRelight;",
+  "uniform vec2 uInv;",        // x = 1/近, y = 1/遠
+  "void main() {",
+  "  vec3 base = texture2D(uTex, vUv).rgb;",
+  "  vec4 st = texture2D(uStain, vUv);",
+  "  vec3 stC = (st.a > 0.003) ? clamp(st.rgb / st.a, 0.0, 1.0) : vec3(0.0);",
+  "  float lum = dot(base, vec3(0.299, 0.587, 0.114));",
+  "  float shadeHint = mix(1.0, clamp(lum * 1.8 + 0.2, 0.45, 1.15), 0.5);",
+  "  vec3 albedo = mix(base, stC * shadeHint, st.a);",
+  "  vec3 n = normalize(vNor);",
+  "  vec3 col;",
+  "  if (uMode < 0.5) {",
+  "    vec3 toL = uLight - vPos;",
+  "    float d2 = dot(toL, toL);",
+  "    vec3 L = toL * inversesqrt(max(d2, 0.0001));",
+  "    float diff = max(dot(n, L), 0.0);",
+  "    float lit = 0.4 + 1.3 * diff / (1.0 + 0.02 * d2);",
+  "    col = mix(albedo, albedo * lit, uRelight);",
+  "  } else if (uMode < 1.5) {",
+  "    col = albedo;",
+  "  } else if (uMode < 2.5) {",
+  "    float inv = 1.0 / max(-vPos.z, 0.01);",
+  "    float g = clamp((inv - uInv.y) / (uInv.x - uInv.y), 0.0, 1.0);",
+  "    col = vec3(g);",
+  "  } else if (uMode < 3.5) {",
+  "    col = n * 0.5 + 0.5;",
+  "  } else {",
+  "    col = albedo * 1.3;",
+  "  }",
+  "  gl_FragColor = vec4(col, 1.0);",
+  "}"
+].join("\n");
+const VS_BALL = [
+  "attribute vec3 aPos;",
+  "uniform mat4 uVP;",
+  "uniform vec3 uCenter;",
+  "uniform float uRadius;",
+  "uniform float uSquash;",     // 沿壓扁方向的厚度比例（1 = 不壓扁）
+  "uniform vec3 uSquashN;",     // 壓扁方向（單位向量）
+  "varying vec3 vN;",
+  "varying vec3 vW;",
+  "void main() {",
+  "  vN = aPos;",
+  "  vec3 sp = aPos - (1.0 - uSquash) * dot(aPos, uSquashN) * uSquashN;",
+  "  vW = uCenter + sp * uRadius;",
+  "  gl_Position = uVP * vec4(vW, 1.0);",
+  "}"
+].join("\n");
+const FS_BALL = [
+  "#ifdef GL_FRAGMENT_PRECISION_HIGH",
+  "precision highp float;",
+  "#else",
+  "precision mediump float;",
+  "#endif",
+  "varying vec3 vN;",
+  "varying vec3 vW;",
+  "uniform vec3 uColor;",
+  "uniform vec3 uLight;",
+  "uniform float uUnlit;",
+  "void main() {",
+  "  vec3 n = normalize(vN);",
+  "  vec3 toL = uLight - vW;",
+  "  float d2 = dot(toL, toL);",
+  "  float diff = max(dot(n, toL * inversesqrt(max(d2, 0.0001))), 0.0);",
+  "  float lit = 0.35 + 1.1 * diff / (1.0 + 0.02 * d2);",
+  "  vec3 col = mix(uColor * lit, uColor, uUnlit);",
+  "  gl_FragColor = vec4(col, 1.0);",
+  "}"
+].join("\n");
+
+function compileShader(type, src, name) {
+  const sh = gl.createShader(type);
+  gl.shaderSource(sh, src); gl.compileShader(sh);
+  if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+    const log = gl.getShaderInfoLog(sh) || "(沒有錯誤訊息)";
+    console.error("著色器編譯失敗 [" + name + "]:\n" + log);
+    showMsg("著色器編譯失敗 [" + name + "]\n" + log, true);
+    return null;
+  }
+  return sh;
+}
+function makeProgram(vsSrc, fsSrc, name, attribs) {
+  const vs = compileShader(gl.VERTEX_SHADER, vsSrc, name + " 頂點"), fs = compileShader(gl.FRAGMENT_SHADER, fsSrc, name + " 片段");
+  if (!vs || !fs) return null;
+  const p = gl.createProgram();
+  gl.attachShader(p, vs); gl.attachShader(p, fs);
+  attribs.forEach((a, i) => gl.bindAttribLocation(p, i, a)); // 固定屬性位置
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    const log = gl.getProgramInfoLog(p) || "(沒有錯誤訊息)";
+    console.error("著色器連結失敗 [" + name + "]:\n" + log);
+    showMsg("著色器連結失敗 [" + name + "]\n" + log, true);
+    return null;
+  }
+  const u = {}; const cnt = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let k = 0; k < cnt; k++) { const info = gl.getActiveUniform(p, k); u[info.name] = gl.getUniformLocation(p, info.name); }
+  return { prog: p, u };
+}
+
+let progRelief = null, progBall = null;
+const buf = {}; // 各種 GPU 緩衝
+let tex = null, texStain = null;
+
+// 單位球網格（球與光源標記共用）
+let sphereCount = 0;
+function initGL() {
+  progRelief = makeProgram(VS_RELIEF, FS_RELIEF, "浮雕", ["aPos", "aNor", "aUv"]);
+  progBall = makeProgram(VS_BALL, FS_BALL, "球", ["aPos"]);
+  buf.pos = gl.createBuffer(); buf.nor = gl.createBuffer(); buf.uv = gl.createBuffer();
+  buf.idx = gl.createBuffer(); buf.line = gl.createBuffer();
+  tex = gl.createTexture(); texStain = gl.createTexture();
+  // 單位球：12 條緯帶 × 16 條經線
+  const LAT = 12, LON = 16, v = [], ix = [];
+  for (let a = 0; a <= LAT; a++) for (let b = 0; b <= LON; b++) {
+    const th = a / LAT * Math.PI, ph = b / LON * 2 * Math.PI;
+    v.push(Math.sin(th) * Math.cos(ph), Math.cos(th), Math.sin(th) * Math.sin(ph));
+  }
+  for (let a = 0; a < LAT; a++) for (let b = 0; b < LON; b++) {
+    const p = a * (LON + 1) + b, q = p + LON + 1;
+    ix.push(p, q, p + 1, p + 1, q, q + 1);
+  }
+  buf.sphere = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf.sphere); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STATIC_DRAW);
+  buf.sphereIdx = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buf.sphereIdx); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(ix), gl.STATIC_DRAW);
+  sphereCount = ix.length;
+}
+
+// ---- 應用狀態 ----
+const S = {
+  scene: null, mesh: null, srcName: "內建範例",
+  mode: "relight", edgeCut: 0.12, relight: 0, lightX: 0, lightZ: 6,
+  yaw: 0, pitch: 0, distScale: 1,
+  balls: [], acc: 0, ballSeq: 0, slimes: [], snow: [], frags: [],
+  triCount: 0, idxType: 0, lineCount: 0, lineDirty: true, use32: false,
+  colorName: "內建範例", depthSource: "builtin",
+  tool: "ball", waterColor: "white", far: DEFAULT_FAR_Z, orbitLimit: true,
+  drops: [], drips: [], stain: null, stainUp: null, stainDirty: false,
+  rng: mulberry32((Date.now() ^ 0x5bd1e995) >>> 0)
+};
+// 水的顏色（id、中文名稱、RGB）
+const WATER_COLORS = [
+  { id: "white", name: "乳白", rgb: [245, 240, 225] },
+  { id: "black", name: "黑", rgb: [20, 20, 22] },
+  { id: "red", name: "紅", rgb: [200, 30, 35] },
+  { id: "blue", name: "藍", rgb: [40, 110, 220] },
+  { id: "yellow", name: "黃", rgb: [240, 200, 40] },
+  { id: "green", name: "綠", rgb: [50, 170, 80] }
+];
+const MODE_ID = { relight: 0, color: 1, depth: 2, normal: 3, wire: 4 };
+let dirty = true;
+
+function target() { return [0, 0, -S.mesh.median]; }
+
+// 重建三角形索引（邊緣切割改變時呼叫）
+function rebuildIndices() {
+  if (!S.mesh) return;
+  const idx = buildIndices(S.mesh, S.edgeCut, S.use32);
+  S.triCount = idx.length / 3;
+  S.idxType = S.use32 ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
+  S.tris = idx;
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buf.idx);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.DYNAMIC_DRAW);
+  S.lineDirty = true;
+  if (S.mode === "wire") rebuildLines();
+  updateStats(); dirty = true;
+}
+function rebuildLines() {
+  const lines = buildLineIndices(S.tris, S.use32);
+  S.lineCount = lines.length;
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buf.line);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, lines, gl.DYNAMIC_DRAW);
+  S.lineDirty = false;
+}
+
+// 載入一組「彩色圖＋深度圖」並建立網格
+// source：深度來源 "builtin"（內建）、"user"（使用者的深度圖）、"ai"（AI 估計）
+function loadScene(scene, colorName, source, depthName) {
+  const name = colorName + (depthName ? " ＋ " + depthName : "");
+  S.scene = scene; S.srcName = name; S.colorName = colorName; S.depthSource = source;
+  S.mesh = buildMesh(scene);
+  S.use32 = scene.W * scene.H > 65535;
+  const M = S.mesh;
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf.pos); gl.bufferData(gl.ARRAY_BUFFER, M.pos, gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf.nor); gl.bufferData(gl.ARRAY_BUFFER, M.nor, gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf.uv); gl.bufferData(gl.ARRAY_BUFFER, M.uv, gl.STATIC_DRAW);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, scene.W, scene.H, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(scene.color.buffer, scene.color.byteOffset, scene.color.byteLength));
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  S.balls.length = 0; S.acc = 0; S.drops.length = 0; S.drips.length = 0; S.slimes.length = 0; S.snow.length = 0; S.frags.length = 0;
+  // 水痕圖層：和格點同大小的 RGBA，換場景時清空重配
+  S.stain = new Uint8ClampedArray(scene.W * scene.H * 4);
+  S.stainUp = new Uint8Array(scene.W * scene.H * 4);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, texStain);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, scene.W, scene.H, 0, gl.RGBA, gl.UNSIGNED_BYTE, S.stainUp);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.activeTexture(gl.TEXTURE0);
+  S.stainDirty = false;
+  drawThumbs();
+  resetView();
+  // 邊緣切割預設值依深度來源：內建（準確）0.12；照片的深度圖或 AI 估計（邊緣較糊）0.04。只在載入新場景時設定一次，remapDepth 不會動它。
+  S.edgeCut = (source === "builtin") ? 0.12 : 0.04;
+  $("edgeCut").value = S.edgeCut; $("edgeCutV").textContent = S.edgeCut.toFixed(2);
+  rebuildIndices();
+  updateSrcInfo();
+  // 內建範例的深度是程式算的真實值，不需要調「最遠距離」
+  $("far").disabled = (source === "builtin");
+  $("farNote").textContent = source === "builtin" ? "內建範例用的是真實深度，不需要調。" : "";
+}
+function updateSrcInfo() {
+  const M = S.mesh, sc = S.scene;
+  $("srcInfo").textContent = "目前輸入：" + S.srcName + "（" + sc.W + "×" + sc.H + "，深度約 " + M.minZ.toFixed(1) + "～" + M.maxZ.toFixed(1) + " 公尺）\n深度來源：" + SOURCE_LABEL[S.depthSource];
+}
+// 只重算深度（拖「最遠距離」滑桿時）：用保留的灰階重算，重建網格，但保留鏡頭、水痕與所有設定；球、水滴、流痕的 3D 位置已不正確，清掉。
+function remapDepth() {
+  const sc = S.scene;
+  if (!sc || !sc.gray) return false;
+  sc.depth = grayToDepth(sc.gray, sc.W, sc.H, sc.passes, S.far);
+  S.mesh = buildMesh(sc);
+  const M = S.mesh;
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf.pos); gl.bufferData(gl.ARRAY_BUFFER, M.pos, gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf.nor); gl.bufferData(gl.ARRAY_BUFFER, M.nor, gl.STATIC_DRAW);
+  S.balls.length = 0; S.drops.length = 0; S.drips.length = 0; S.slimes.length = 0; S.snow.length = 0; S.frags.length = 0; S.acc = 0;
+  drawThumbs();
+  rebuildIndices();        // 也會更新統計列
+  updateSrcInfo();
+  dirty = true;
+  return true;
+}
+const SOURCE_LABEL = {
+  builtin: "內建（程式算的，準確）",
+  user: "你提供的深度圖",
+  ai: "AI 估計（Depth Anything V2 small，只有相對遠近）"
+};
+
+// 縮圖：左邊彩色圖、右邊（下方）深度灰階圖（近亮遠暗）
+function drawThumbs() {
+  const { W, H, color, depth } = S.scene;
+  const c1 = $("thumbColor"), c2 = $("thumbDepth");
+  c1.width = c2.width = W; c1.height = c2.height = H;
+  c1.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(color), W, H), 0, 0);
+  const img = new ImageData(W, H), invN = 1 / S.mesh.minZ, invF = 1 / S.mesh.maxZ;
+  for (let k = 0; k < W * H; k++) {
+    const g = Math.max(0, Math.min(1, (1 / depth[k] - invF) / (invN - invF))) * 255;
+    img.data[k * 4] = img.data[k * 4 + 1] = img.data[k * 4 + 2] = g; img.data[k * 4 + 3] = 255;
+  }
+  c2.getContext("2d").putImageData(img, 0, 0);
+}
+
+function updateStats() {
+  const M = S.mesh; if (!M) return;
+  $("stats").textContent = "格點 " + M.W + "×" + M.H + "　頂點 " + (M.W * M.H) + "　三角形 " + S.triCount + "　球 " + S.balls.length + "　水滴 " + S.drops.length + "　史萊姆 " + S.slimes.length + "　碎屑 " + S.frags.length;
+}
+
+// ---- 鏡頭 ----
+function resetView() { S.yaw = 0; S.pitch = 0; S.distScale = 1; dirty = true; }
+function applyOrbitLimit() {
+  if (!S.orbitLimit) return;
+  const c = clampOrbit(S.yaw, S.pitch); S.yaw = c[0]; S.pitch = c[1];
+}
+function setOrbitLimit(on) {
+  S.orbitLimit = !!on; $("orbitLimit").checked = S.orbitLimit;
+  applyOrbitLimit(); dirty = true;
+}
+function clampScale() { S.distScale = Math.max(0.05, Math.min(3, S.distScale)); }
+
+// ---- 繪製 ----
+function resizeCanvas() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2), r = canvas.getBoundingClientRect();
+  const w = Math.max(1, Math.round(r.width * dpr)), h = Math.max(1, Math.round(r.height * dpr));
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; dirty = true; }
+}
+function lightPos() { return [S.lightX, 0.9, -S.lightZ]; }
+
+function draw() {
+  if (!gl || !S.mesh || !progRelief || !progBall) return;
+  resizeCanvas();
+  const M = S.mesh, T = target();
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.clearColor(0.03, 0.035, 0.05, 1);
+  gl.enable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  const P = mat4Perspective(FOV_DEG * Math.PI / 180, canvas.width / canvas.height, 0.02, 300);
+  const V = viewMatrix(S.yaw, S.pitch, M.median * S.distScale, T);
+  const VP = mat4Mul(P, V), L = lightPos();
+
+  // 水痕圖層有變動才上傳（預乘 alpha 後上傳）
+  if (S.stainDirty) {
+    premultiplyStain(S.stainUp, S.stain);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texStain);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, M.W, M.H, gl.RGBA, gl.UNSIGNED_BYTE, S.stainUp);
+    gl.activeTexture(gl.TEXTURE0);
+    S.stainDirty = false;
+  }
+  // 浮雕
+  gl.useProgram(progRelief.prog);
+  const u = progRelief.u;
+  gl.uniformMatrix4fv(u.uVP, false, VP);
+  gl.uniform1f(u.uMode, MODE_ID[S.mode]);
+  gl.uniform3fv(u.uLight, L);
+  gl.uniform1f(u.uRelight, S.relight);
+  gl.uniform2f(u.uInv, 1 / M.minZ, 1 / M.maxZ);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(u.uTex, 0);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texStain); gl.uniform1i(u.uStain, 1);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf.pos); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf.nor); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf.uv); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 0, 0);
+  if (S.mode === "wire") {
+    if (S.lineDirty) rebuildLines();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buf.line);
+    gl.drawElements(gl.LINES, S.lineCount, S.idxType, 0);
+  } else {
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buf.idx);
+    gl.drawElements(gl.TRIANGLES, S.tris.length, S.idxType, 0);
+  }
+
+  // 球與光源標記
+  gl.useProgram(progBall.prog);
+  const b = progBall.u;
+  gl.uniformMatrix4fv(b.uVP, false, VP);
+  gl.uniform3fv(b.uLight, L);
+  gl.disableVertexAttribArray(1); gl.disableVertexAttribArray(2);
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf.sphere); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buf.sphereIdx);
+  const PAL = [[1, 0.3, 0.3], [0.3, 0.8, 1], [1, 0.85, 0.2], [0.5, 1, 0.4], [1, 0.5, 1]];
+  gl.uniform1f(b.uSquash, 1); gl.uniform3f(b.uSquashN, 0, 1, 0);   // 沒壓扁的物件一律把壓扁比例設為 1
+  for (const ball of S.balls) {
+    gl.uniform3f(b.uCenter, ball.p[0], ball.p[1], ball.p[2]); gl.uniform1f(b.uRadius, BALL_R);
+    // 原色與顏料色依含量混合（含量越少越接近原色）
+    const base = PAL[ball.color % PAL.length], t = ball.paintColor ? Math.max(0, Math.min(1, ball.paint)) * 0.85 : 0;
+    const col = ball.paintColor ? base.map((v, i) => v + (ball.paintColor[i] / 255 - v) * t) : base;
+    gl.uniform3f(b.uColor, col[0], col[1], col[2]); gl.uniform1f(b.uUnlit, 0);
+    gl.drawElements(gl.TRIANGLES, sphereCount, gl.UNSIGNED_SHORT, 0);
+  }
+  const drawBall = (p, r, rgb) => {                                // 小球（雪球、碎屑、飛行中的史萊姆）
+    gl.uniform3f(b.uCenter, p[0], p[1], p[2]); gl.uniform1f(b.uRadius, r);
+    gl.uniform3f(b.uColor, rgb[0] / 255, rgb[1] / 255, rgb[2] / 255); gl.uniform1f(b.uUnlit, 0);
+    gl.drawElements(gl.TRIANGLES, sphereCount, gl.UNSIGNED_SHORT, 0);
+  };
+  for (const sn of S.snow) drawBall(sn.p, sn.r, sn.color);
+  for (const fr of S.frags) drawBall(fr.p, fr.r, fr.color);
+  for (const sl of S.slimes) {
+    if (sl.state === 'fly') { drawBall(sl.p, sl.r, sl.color); continue; }
+    // 黏在表面：沿法線壓扁成厚度約 0.45 倍的球，中心離表面 0.45 r
+    const c = [sl.sp[0] + sl.n[0] * 0.45 * sl.r, sl.sp[1] + sl.n[1] * 0.45 * sl.r, sl.sp[2] + sl.n[2] * 0.45 * sl.r];
+    gl.uniform1f(b.uSquash, 0.45); gl.uniform3f(b.uSquashN, sl.n[0], sl.n[1], sl.n[2]);
+    drawBall(c, sl.r, sl.color);
+    gl.uniform1f(b.uSquash, 1);
+  }
+  for (const dr of S.drops) {                                   // 水滴：小球，顏色用水的顏色
+    gl.uniform3f(b.uCenter, dr.p[0], dr.p[1], dr.p[2]); gl.uniform1f(b.uRadius, dr.r);
+    gl.uniform3f(b.uColor, dr.color[0] / 255, dr.color[1] / 255, dr.color[2] / 255); gl.uniform1f(b.uUnlit, 0);
+    gl.drawElements(gl.TRIANGLES, sphereCount, gl.UNSIGNED_SHORT, 0);
+  }
+  gl.uniform1f(b.uSquash, 1);
+  gl.uniform3fv(b.uCenter, L); gl.uniform1f(b.uRadius, 0.08); gl.uniform3f(b.uColor, 1, 1, 0.8); gl.uniform1f(b.uUnlit, 1);
+  if (S.mode === "relight" && S.relight > 0) gl.drawElements(gl.TRIANGLES, sphereCount, gl.UNSIGNED_SHORT, 0);
+  gl.enableVertexAttribArray(1); gl.enableVertexAttribArray(2);
+}
+
+// ---- 丟球與物理 ----
+function throwBall(nx, ny) {
+  if (!S.mesh) return;
+  const M = S.mesh, T = target(), dist = M.median * S.distScale;
+  const eye = cameraEye(S.yaw, S.pitch, dist, T);
+  const dir = pickRayDir(S.yaw, S.pitch, canvas.width / canvas.height, nx, ny);
+  S.balls.push(makeBall(eye.slice(), dir.map(x => x * THROW_SPEED), S.ballSeq++));
+  while (S.balls.length > 12) S.balls.shift();
+  updateStats(); dirty = true;
+}
+function waterRGB() { return WATER_COLORS.find(c => c.id === S.waterColor).rgb; }
+// 潑水：從鏡頭位置沿點擊方向噴出一把水滴
+function splash(nx, ny) {
+  if (!S.mesh) return { aimed: false, target: null };
+  const M = S.mesh, T = target(), dist = M.median * S.distScale;
+  const eye = cameraEye(S.yaw, S.pitch, dist, T);
+  const dir = pickRayDir(S.yaw, S.pitch, canvas.width / canvas.height, nx, ny);
+  // 先找出點擊射線打到的表面點，再回推初速讓水落在那裡；沒打到（破洞、圖外、場景背後）就沿點擊方向直射
+  const rc = raycastDepthGrid(M, eye, dir);
+  const ds = rc.hit ? makeAimedDroplets(eye, rc.point, waterRGB(), S.rng) : makeDroplets(eye, dir, waterRGB(), S.rng);
+  for (const d of ds) S.drops.push(d);
+  while (S.drops.length > DROP_MAX) S.drops.shift();
+  updateStats(); dirty = true;
+  return { aimed: rc.hit, target: rc.hit ? rc.point : null };
+}
+// 史萊姆／雪球共用的瞄準：先找射線打到的表面點，用拋物線回推初速；沒打到就沿點擊方向以每秒 9 公尺直射
+function aimShot(nx, ny) {
+  const M = S.mesh, T = target(), dist = M.median * S.distScale;
+  const eye = cameraEye(S.yaw, S.pitch, dist, T);
+  const dir = pickRayDir(S.yaw, S.pitch, canvas.width / canvas.height, nx, ny);
+  const rc = raycastDepthGrid(M, eye, dir);
+  const v = rc.hit ? aimVelocity(eye, rc.point) : dir.map(x => x * 9);
+  return { eye, v, aimed: rc.hit, target: rc.hit ? rc.point : null };
+}
+function throwSlime(nx, ny) {
+  if (!S.mesh) return { aimed: false, target: null };
+  const a = aimShot(nx, ny);
+  S.slimes.push(makeSlime(a.eye, a.v, waterRGB().slice()));
+  while (S.slimes.length > SLIME_MAX) S.slimes.shift();
+  updateStats(); dirty = true;
+  return { aimed: a.aimed, target: a.target };
+}
+function throwSnow(nx, ny) {
+  if (!S.mesh) return { aimed: false, target: null };
+  const a = aimShot(nx, ny);
+  S.snow.push(makeSnowball(a.eye, a.v));
+  updateStats(); dirty = true;
+  return { aimed: a.aimed, target: a.target };
+}
+// 水滴撞到表面：留下水痕（主痕＋濺點），陡的表面可能再長出流痕
+function onDropletHit(hit, dr) {
+  const R = dr.r * (3 + 1.5 * S.rng());                         // 水痕半徑約為水滴半徑的 3～4.5 倍
+  splashStains(S.stain, S.mesh, hit.k, hit.P, R, dr.color, S.rng);
+  for (const d of makeDrips(S.mesh, hit.k, hit.P, R, dr.color, S.rng)) S.drips.push(d);
+  while (S.drips.length > DRIP_MAX) S.drips.shift();
+  S.stainDirty = true;
+}
+function advance(sec) {
+  if (!S.mesh) return;
+  S.acc += sec + 1e-9;
+  while (S.acc >= PHYS_DT) {
+    for (const b of S.balls) if (!b.dead && stepBall(b, PHYS_DT, S.mesh, S.stain)) S.stainDirty = true;
+    collideBalls(S.balls);                                            // 球對球互撞
+    for (const d of S.drops) if (!d.dead) {
+      const hit = stepDroplet(d, PHYS_DT, S.mesh);
+      if (hit) onDropletHit(hit, d); else if (!d.dead) dropletBallHit(d, S.balls);   // 飛進球的半徑內：球沾色、水滴消失
+    }
+    for (const g of S.drips) if (!g.dead && dripAdvance(g, PHYS_DT, S.stain, S.mesh)) S.stainDirty = true;
+    for (const sl of S.slimes) if (!sl.dead && stepSlime(sl, PHYS_DT, S.mesh, S.stain, S.rng)) S.stainDirty = true;
+    for (const sn of S.snow) if (!sn.dead) {
+      const hit = stepDroplet(sn, PHYS_DT, S.mesh);
+      if (hit) { for (const fr of snowBurst(sn, hit, S.mesh, S.stain, S.rng)) S.frags.push(fr); while (S.frags.length > FRAG_MAX) S.frags.shift(); S.stainDirty = true; }
+    }
+    for (const fr of S.frags) if (!fr.dead && stepFragment(fr, PHYS_DT, S.mesh, S.stain, S.rng)) S.stainDirty = true;
+    S.acc -= PHYS_DT;
+  }
+  const sig = S.balls.length + "," + S.drops.length + "," + S.slimes.length + "," + S.frags.length;
+  S.balls = S.balls.filter(b => !b.dead);
+  S.drops = S.drops.filter(d => !d.dead);
+  S.drips = S.drips.filter(g => !g.dead);
+  S.slimes = S.slimes.filter(x => !x.dead);
+  S.snow = S.snow.filter(x => !x.dead);
+  S.frags = S.frags.filter(x => !x.dead);
+  if (sig !== S.balls.length + "," + S.drops.length + "," + S.slimes.length + "," + S.frags.length) updateStats();
+  dirty = true;
+}
+function clearStains() {                                          // 只清水痕、水滴、流痕
+  if (S.stain) S.stain.fill(0);
+  S.drops.length = 0; S.drips.length = 0; S.stainDirty = true; updateStats(); dirty = true;
+}
+function clearBalls() {                                           // 「清除全部」：球、水滴、流痕、史萊姆、雪球、碎屑與所有水痕
+  S.balls.length = 0; S.slimes.length = 0; S.snow.length = 0; S.frags.length = 0; clearStains();
+}
+
+let lastT = 0;
+function frame(now) {
+  const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
+  if (S.balls.length || S.drops.length || S.drips.length || S.slimes.length || S.snow.length || S.frags.length) advance(dt);
+  if (dirty) { dirty = false; draw(); }
+  requestAnimationFrame(frame);
+}
+
+// ---- 滑鼠、觸控、鍵盤 ----
+const pointers = new Map(); let downInfo = null, pinchPrev = 0;
+const pdist = () => { const a = [...pointers.values()]; return Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y); };
+canvas.addEventListener("pointerdown", e => {
+  if (e.pointerType === "mouse" && e.button !== 0) return;
+  canvas.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 1) downInfo = { x: e.clientX, y: e.clientY, moved: 0, multi: false };
+  else { if (downInfo) downInfo.multi = true; pinchPrev = pdist(); }
+});
+canvas.addEventListener("pointermove", e => {
+  const prev = pointers.get(e.pointerId); if (!prev) return;
+  const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
+  prev.x = e.clientX; prev.y = e.clientY;
+  if (pointers.size === 1 && downInfo) {
+    downInfo.moved = Math.max(downInfo.moved, Math.hypot(e.clientX - downInfo.x, e.clientY - downInfo.y));
+    S.yaw -= dx * 0.006; S.pitch += dy * 0.006; applyOrbitLimit(); dirty = true;   // 往右拖，鏡頭往左繞
+  } else if (pointers.size === 2) {
+    const d = pdist(); if (pinchPrev > 0) { S.distScale *= pinchPrev / d; clampScale(); dirty = true; } pinchPrev = d;
+  }
+});
+function pointerEnd(e, isUp) {
+  if (!pointers.has(e.pointerId)) return;
+  const wasSingle = pointers.size === 1;
+  pointers.delete(e.pointerId);
+  if (isUp && wasSingle && downInfo && !downInfo.multi && downInfo.moved < 5) {
+    const r = canvas.getBoundingClientRect();
+    const nx = (e.clientX - r.left) / r.width, ny = (e.clientY - r.top) / r.height;   // 位移小於 5 像素算點擊
+    if (S.tool === "water") splash(nx, ny);
+    else if (S.tool === "slime") throwSlime(nx, ny);
+    else if (S.tool === "snow") throwSnow(nx, ny);
+    else throwBall(nx, ny);
+  }
+  if (pointers.size === 0) downInfo = null;
+}
+canvas.addEventListener("pointerup", e => pointerEnd(e, true));
+canvas.addEventListener("pointercancel", e => pointerEnd(e, false));
+canvas.addEventListener("wheel", e => { e.preventDefault(); S.distScale *= Math.exp(e.deltaY * 0.0012); clampScale(); dirty = true; }, { passive: false });
+window.addEventListener("keydown", e => {
+  if (e.target && (e.target.tagName === "SELECT")) return;
+  if (e.key === "r" || e.key === "R") resetView();
+  else if (e.key === "c" || e.key === "C") clearBalls();
+  else if (e.key === "1") setTool("ball");
+  else if (e.key === "2") setTool("water");
+  else if (e.key === "3") setTool("slime");
+  else if (e.key === "4") setTool("snow");
+});
+window.addEventListener("resize", () => { dirty = true; });
+
+// ---- 面板控制項 ----
+function bindSlider(id, key, fmt, onChange) {
+  const el = $(id), v = $(id + "V");
+  const sync = () => { v.textContent = fmt(+el.value); };
+  el.addEventListener("input", () => { S[key] = +el.value; sync(); if (onChange) onChange(); dirty = true; });
+  S[key] = +el.value; sync();
+}
+bindSlider("edgeCut", "edgeCut", x => x.toFixed(2), () => rebuildIndices());
+bindSlider("far", "far", x => x.toFixed(1), () => { if (S.depthSource !== "builtin") remapDepth(); });
+$("orbitLimit").addEventListener("change", e => setOrbitLimit(e.target.checked));
+bindSlider("relight", "relight", x => x.toFixed(2));
+bindSlider("lightX", "lightX", x => x.toFixed(1));
+bindSlider("lightZ", "lightZ", x => x.toFixed(1));
+$("mode").addEventListener("change", e => { S.mode = e.target.value; if (S.mode === "wire" && S.lineDirty) rebuildLines(); dirty = true; });
+// 工具與水色
+function setTool(t) {
+  S.tool = t;
+  document.querySelectorAll('input[name="tool"]').forEach(r => { r.checked = (r.value === t); });
+}
+function setWaterColor(c) {
+  let id = null;
+  if (typeof c === "string") { const w = WATER_COLORS.find(x => x.id === c || x.name === c); if (w) id = w.id; }
+  else if (Array.isArray(c)) {   // 給 RGB：用最接近的那一種
+    let best = 1e9;
+    for (const w of WATER_COLORS) { const d = (w.rgb[0] - c[0]) ** 2 + (w.rgb[1] - c[1]) ** 2 + (w.rgb[2] - c[2]) ** 2; if (d < best) { best = d; id = w.id; } }
+  }
+  if (!id) return;
+  S.waterColor = id;
+  document.querySelectorAll("#swatches .sw").forEach(b => b.classList.toggle("sel", b.dataset.id === id));
+  $("waterName").textContent = "目前水色：" + WATER_COLORS.find(w => w.id === id).name;
+}
+document.querySelectorAll('input[name="tool"]').forEach(r => r.addEventListener("change", () => { if (r.checked) S.tool = r.value; }));
+for (const w of WATER_COLORS) {
+  const b = document.createElement("button");
+  b.className = "sw"; b.dataset.id = w.id; b.title = w.name; b.setAttribute("aria-label", "水色：" + w.name);
+  b.style.background = "rgb(" + w.rgb.join(",") + ")";
+  b.addEventListener("click", () => setWaterColor(w.id));
+  $("swatches").appendChild(b);
+}
+setWaterColor("white");
+$("btnReset").addEventListener("click", resetView);
+$("btnClear").addEventListener("click", clearBalls);
+$("btnDemo").addEventListener("click", () => { cancelEstimate(); pending.color = pending.depth = null; showMsg(""); loadScene(generateScene(320, 180), "內建範例", "builtin"); });
+$("btnAI").addEventListener("click", () => { estimateFor(S.scene, S.colorName); });
+$("btnPick").addEventListener("click", () => $("filePick").click());
+$("filePick").addEventListener("change", e => { handleFiles([...e.target.files]); e.target.value = ""; });
+
+// ---- 拖入自己的圖 ----
+const pending = { color: null, depth: null };
+window.addEventListener("dragover", e => { e.preventDefault(); document.body.classList.add("dragging"); });
+window.addEventListener("dragleave", e => { if (!e.relatedTarget) document.body.classList.remove("dragging"); });
+window.addEventListener("drop", e => { e.preventDefault(); document.body.classList.remove("dragging"); handleFiles([...(e.dataTransfer ? e.dataTransfer.files : [])]); });
+
+function readImage(file) { // FileReader 讀成 data URL，再載入成圖片（data URL 不會污染畫布）
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onerror = () => reject(new Error("讀不到檔案：" + file.name));
+    fr.onload = () => { const img = new Image(); img.onload = () => resolve(img); img.onerror = () => reject(new Error("不是可用的圖片：" + file.name)); img.src = fr.result; };
+    fr.readAsDataURL(file);
+  });
+}
+async function handleFiles(files) {
+  files = files.filter(f => f.type.startsWith("image/") || /\.(png|jpe?g|webp|bmp|gif)$/i.test(f.name));
+  if (!files.length) return;
+  let gotColor = null, gotDepth = null;
+  try {
+    for (const f of files) {
+      const img = await readImage(f);
+      if (/depth|disp|zmap/i.test(f.name)) gotDepth = { img, name: f.name }; else gotColor = { img, name: f.name };
+    }
+  } catch (err) { showMsg(err.message, true); return; }
+  // 有新圖進來：進行中的 AI 估算作廢（序號遞增，舊結果回來會被丟棄）
+  cancelEstimate();
+  // 這一批有彩色圖就換掉舊的彩色圖，並丟掉舊的深度圖（避免配到不同張的深度）
+  if (gotColor) { pending.color = gotColor; pending.depth = gotDepth; }
+  else if (gotDepth) pending.depth = gotDepth;
+  if (pending.color && pending.depth) {                       // 使用者提供深度圖：以使用者的為準
+    showMsg("");
+    loadScene(imagesToScene(pending.color.img, pending.depth.img), pending.color.name, "user", pending.depth.name);
+  } else if (pending.color) {                                 // 只有彩色圖：自動用 AI 估深度
+    estimateFor(imageToColor(pending.color.img), pending.color.name);
+  } else {
+    showMsg("已收到深度圖。還需要一張彩色圖。");
+  }
+}
+// 把圖片縮到最長邊不超過 320（沒有 32 位元索引時再縮到頂點數 ≤ 65535），回傳 { W, H, color }
+function imageToColor(colorImg) {
+  const sc = Math.min(1, 320 / Math.max(colorImg.naturalWidth, colorImg.naturalHeight));
+  let W = Math.max(2, Math.round(colorImg.naturalWidth * sc)), H = Math.max(2, Math.round(colorImg.naturalHeight * sc));
+  if (!canUint32 && W * H > 65535) { const s = Math.sqrt(65535 / (W * H)); W = Math.floor(W * s); H = Math.floor(H * s); }
+  const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+  const ctx = cv.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(colorImg, 0, 0, W, H);
+  const color = new Uint8ClampedArray(ctx.getImageData(0, 0, W, H).data);
+  for (let k = 0; k < W * H; k++) color[k * 4 + 3] = 255;
+  return { W, H, color };
+}
+function imagesToScene(colorImg, depthImg) {
+  const { W, H, color } = imageToColor(colorImg);
+  const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+  const ctx = cv.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(depthImg, 0, 0, W, H);                         // 深度圖拉成同樣大小
+  const dd = ctx.getImageData(0, 0, W, H).data, gray = new Float32Array(W * H);
+  for (let k = 0; k < W * H; k++) gray[k] = (dd[k * 4] + dd[k * 4 + 1] + dd[k * 4 + 2]) / 3;
+  return { W, H, color, gray, passes: 3, depth: grayToDepth(gray, W, H, 3, S.far) };   // 保留灰階，之後拖「最遠距離」可直接重算
+}
+
+// ---- AI 估深度（只在真的要用時才動態載入函式庫，頁面載入時不連網）----
+// 函式庫網址由「套件名稱＋版本號」組合，方便日後換版本
+const LIB_PACKAGE = "@huggingface/transformers", LIB_VERSION = "4.3.2";
+let libUrl = "https://cdn.jsdelivr.net/npm/" + LIB_PACKAGE + "@" + LIB_VERSION + "/dist/transformers.min.js";
+const MODEL_ID = "onnx-community/depth-anything-v2-small";
+let libPromise = null, pipePromise = null;
+let estSeq = 0, estActive = false;                                               // 遞增序號：舊的估算結果回來時用來判斷是否過期
+const HELP_NET = "\n這個功能第一次使用需要網路；如果是雙擊開啟而失敗，請改用同資料夾的 start-local.cmd 開啟。";
+
+function setEstBusy(b) { $("btnAI").disabled = b; }
+function cancelEstimate() { estSeq++; estActive = false; setEstBusy(false); }     // 使用者做了新操作：舊估算作廢
+
+function getPipeline(my) {
+  if (pipePromise) { showMsgIf(my, "正在載入模型…"); return pipePromise; }   // 已有人在載入或已載好：共用
+  const p = (async () => {
+    if (!libPromise) libPromise = import(libUrl);
+    showMsgIf(my, "正在載入函式庫…");
+    const T = await libPromise;
+    T.env.allowLocalModels = false;
+    if (!("caches" in window)) { try { T.env.useBrowserCache = false; } catch (e) { /* 忽略 */ } }
+    let lastShown = -1;
+    return await T.pipeline("depth-estimation", MODEL_ID, {
+      dtype: "q8",
+      progress_callback: ev => {
+        if (!ev || ev.status !== "progress" || typeof ev.progress !== "number") return; // 其他事件（含 progress_total）忽略
+        if (!/\.onnx$/.test(String(ev.file || ""))) return; // 只顯示模型檔的進度；小設定檔會瞬間跳到 100%，容易誤會
+        const pct = Math.floor(ev.progress);
+        if (pct === lastShown) return; lastShown = pct;
+        if (estActive) showMsg("正在下載模型 " + pct + "%（約 27 MB，只有第一次需要）");
+      }
+    });
+  })();
+  pipePromise = p;
+  p.catch(() => { if (pipePromise === p) { pipePromise = null; libPromise = null; } }); // 失敗後允許下次重試
+  return p;
+}
+function showMsgIf(my, text, isErr) { if (my === estSeq) showMsg(text, isErr); }
+
+// 對一組彩色圖估深度並重建場景；失敗時保留原本的場景，不用假深度頂替。
+// 回傳 Promise，永遠 resolve：{ ok:true, ms, dims } 或 { ok:false, error }
+async function estimateFor(src, colorName) {
+  const my = ++estSeq;
+  estActive = true;
+  setEstBusy(true);
+  const t0 = performance.now();
+  try {
+    const pipe = await getPipeline(my);
+    if (my !== estSeq) return { ok: false, error: "已被較新的操作取代，結果丟棄" };
+    showMsgIf(my, "正在估算深度…");
+    await new Promise(r => setTimeout(r, 30));                // 讓訊息先畫出來
+    // 把彩色圖畫到 canvas，轉成 JPEG 的 data URL 交給模型
+    const cv = document.createElement("canvas"); cv.width = src.W; cv.height = src.H;
+    cv.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(src.color), src.W, src.H), 0, 0);
+    const out = await pipe(cv.toDataURL("image/jpeg", 0.92));
+    if (my !== estSeq) return { ok: false, error: "已被較新的操作取代，結果丟棄" };
+    const res = Array.isArray(out) ? out[0] : out, tensor = res.predicted_depth;
+    const dims = Array.from(tensor.dims), h = dims[dims.length - 2], w = dims[dims.length - 1];
+    const gray = normalizeAiDepth(tensor.data, w, h, src.W, src.H);   // 模型輸出 → 0~255 浮點灰階（越亮越近）
+    const depth = grayToDepth(gray, src.W, src.H, 2, S.far);           // 轉成公尺（最近 1.6、最遠用滑桿目前的值）並保邊平滑 2 次
+    loadScene({ W: src.W, H: src.H, color: src.color, gray, passes: 2, depth }, colorName, "ai");
+    const ms = Math.round(performance.now() - t0);
+    setEstBusy(false); estActive = false;
+    showMsg("完成：AI 估深度用了 " + (ms / 1000).toFixed(1) + " 秒。估出來只有相對遠近。");
+    return { ok: true, ms, dims };
+  } catch (err) {
+    const text = (err && err.message) ? err.message : String(err);
+    console.error("AI 估深度失敗：", err);
+    if (my === estSeq) { setEstBusy(false); estActive = false; showMsg("AI 估深度失敗：" + text + HELP_NET, true); }
+    return { ok: false, error: text };
+  }
+}
+
+// ---- 給驗收用的掛鉤 ----
+window.__sample = {
+  stats() { return { width: S.mesh ? S.mesh.W : 0, height: S.mesh ? S.mesh.H : 0, vertexCount: S.mesh ? S.mesh.W * S.mesh.H : 0, triangleCount: S.triCount, ballCount: S.balls.length, mode: S.mode, depthSource: S.depthSource, tool: S.tool, waterColor: S.waterColor, dropletCount: S.drops.length, slimeCount: S.slimes.length, snowCount: S.snow.length, fragmentCount: S.frags.length, far: S.far, orbitLimit: S.orbitLimit, yawDeg: S.yaw * 180 / Math.PI, pitchDeg: S.pitch * 180 / Math.PI }; },
+  estimateDepth() { return estimateFor(S.scene, S.colorName); },
+  depthArray() { return S.scene ? S.scene.depth : null; },
+  setModelUrlForTest(url) { libUrl = url; libPromise = null; pipePromise = null; },   // 只給測試：換掉函式庫網址以測失敗路徑
+  setFar(meters) {
+    if (S.depthSource === "builtin") return false;
+    $("far").value = meters; S.far = +$("far").value; $("farV").textContent = S.far.toFixed(1);
+    remapDepth(); draw(); return true;
+  },
+  setOrbitLimit(on) { setOrbitLimit(on); draw(); },
+  setView(yawDeg, pitchDeg, distScale) { S.yaw = yawDeg * Math.PI / 180; S.pitch = pitchDeg * Math.PI / 180; applyOrbitLimit(); if (distScale != null) { S.distScale = distScale; clampScale(); } draw(); },
+  resetView() { resetView(); draw(); },
+  throwBall(nx, ny) { throwBall(nx, ny); draw(); },
+  setTool(t) { if (t === "ball" || t === "water" || t === "slime" || t === "snow") setTool(t); },
+  throwSlime(nx, ny) { const r = throwSlime(nx, ny); draw(); return r; },
+  throwSnow(nx, ny) { const r = throwSnow(nx, ny); draw(); return r; },
+  spawnBall(x, y, z, vx, vy, vz) { S.balls.push(makeBall([x, y, z], [vx, vy, vz], S.ballSeq++)); while (S.balls.length > 12) S.balls.shift(); updateStats(); dirty = true; draw(); },
+  ballsInfo() { return S.balls.map(b => ({ p: b.p.slice(), v: b.v.slice(), paint: b.paint || 0, paintColor: b.paintColor ? b.paintColor.slice() : null })); },
+  slimesInfo() { return S.slimes.map(x => ({ p: x.state === 'fly' ? x.p.slice() : x.sp.slice(), r: x.r, state: x.state === 'fly' ? 'fly' : x.state })); },
+  setWaterColor(c) { setWaterColor(c); },
+  splash(nx, ny) { const r = splash(nx, ny); draw(); return r; },
+  stainStats() { let n = 0; if (S.stain) for (let i = 3; i < S.stain.length; i += 4) if (S.stain[i] > 0) n++; return { paintedPixels: n, droplets: S.drops.length, drips: S.drips.length }; },
+  stainArray() { return S.stain; },
+  clearStains() { clearStains(); draw(); },
+  setEdgeCut(v) { $("edgeCut").value = v; S.edgeCut = +v; $("edgeCutV").textContent = (+v).toFixed(2); rebuildIndices(); draw(); },
+  step(seconds) { advance(seconds); draw(); }
+};
+
+// ---- 啟動 ----
+if (gl) {
+  initGL();
+  if (progRelief && progBall) {
+    loadScene(generateScene(320, 180), "內建範例", "builtin");
+    $("mode").value = S.mode;
+    requestAnimationFrame(t => { lastT = t; frame(t); });
+  }
+}
+</script>
+</body>
+</html>
